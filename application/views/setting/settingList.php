@@ -635,6 +635,7 @@
                                 </div><!--./row-->
 
                                 
+                                <?php /* Mobile app settings are temporarily unavailable.
                                 <div class="row">
                                     <div class="col-md-12">
                                         <div class="settinghr"></div>
@@ -682,6 +683,7 @@
                                     </div>
 
                                 </div><!--./row-->
+                                */ ?>
 
                                 <div class="row">
                                     <div class="col-md-12">
@@ -885,6 +887,7 @@
 </div>
 
 
+<?php /* Android app registration is temporarily unavailable.
 <div id="andappModal" class="modal fade">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -916,6 +919,7 @@
         </div>
     </div>
 </div>
+*/ ?>
 
 <script type="text/javascript">
     var base_url = '<?php echo base_url(); ?>';

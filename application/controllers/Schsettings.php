@@ -75,10 +75,12 @@ class Schsettings extends Admin_Controller
 		$currencyPlace          = $this->customlib->getCurrencyPlace();
 		$data['currencyPlace']  = $currencyPlace;
 			$data['result']         = $this->setting_model->getSetting();
+		/* Only needed when the Mobile App section is available.
 		$data['app_response']   = false;
 		if (isset($this->auth) && method_exists($this->auth, 'andapp_validate')) {
 			$data['app_response'] = (bool) $this->auth->andapp_validate();
 		}
+		*/
 		$this->load->view('layout/header', $data);
 		$this->load->view('setting/settingList', $data);
 		$this->load->view('layout/footer', $data);
@@ -309,11 +311,14 @@ class Schsettings extends Admin_Controller
 				'staffid_auto_insert'       => $this->input->post('staffid_auto_insert'),
 				'class_teacher'             => $this->input->post('class_teacher'),
 				'is_duplicate_fees_invoice' => $this->input->post('is_duplicate_fees_invoice'),
-				'app_primary_color_code'    => $this->input->post('app_primary_color_code'),
-				'app_secondary_color_code'  => $this->input->post('app_secondary_color_code'),
-				'mobile_api_url'            => $this->input->post('mobile_api_url'),
-
 			);
+
+			foreach (array('app_primary_color_code', 'app_secondary_color_code', 'mobile_api_url') as $field) {
+				$value = $this->input->post($field);
+				if ($value !== null) {
+					$data[$field] = $value;
+				}
+			}
 			$this->session->userdata['admin']['is_rtl'] = $this->input->post('sch_is_rtl');
 			$language_result                            = $this->language_model->get($this->input->post('sch_lang_id'));
 			if ($this->customlib->get_rtl_languages($language_result['short_code'])) {
