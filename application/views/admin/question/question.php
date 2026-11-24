@@ -96,7 +96,10 @@
 .ans_true_false{
     display: none;
 }
+.question-passage-tag { display: inline-block; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.question-long-answer-list textarea + textarea { margin-top: 6px; }
 </style>
+<script src="<?php echo base_url('backend/js/question-definition-form.js'); ?>"></script>
 <script src="<?php echo base_url(); ?>backend/plugins/ckeditor/ckeditor.js"></script>
 <script src="<?php echo base_url(); ?>backend/js/ckeditor_config.js"></script>
 
@@ -500,7 +503,11 @@ if (set_value('class_id') == $class['id']) {
                     $tr.append($('<td>').text(String(row.term).toUpperCase()));
                     $tr.append($('<td>').text((row.class_name || '') + ' / ' + (row.section_name || '')));
                     $tr.append($('<td>').text(row.subject_name || ''));
-                    $tr.append($('<td>').text(row.type_label || ''));
+                    var $type = $('<td>');
+                    if (row.passage_title) {
+                        $type.append($('<span>', {class: 'label label-info question-passage-tag', text: row.passage_title}), ' ');
+                    }
+                    $tr.append($type.append(document.createTextNode(row.type_label || '')));
                     $tr.append($('<td>').text(row.question_label || ''));
                     $body.append($tr);
                 });
@@ -555,7 +562,8 @@ if (set_value('class_id') == $class['id']) {
                 },
                 success: function (data) {
 
-                var ck= $('#myModal .add_question_body').html(data.page);
+                $('#myModal .add_question_body').html(data.page);
+                QuestionDefinitionForm.initialize($('#formsubject'));
                 var elem = $('#myModal .add_question_body').find('.ckeditor');
                 $(elem).each(function(_, ckeditor) {
 
@@ -596,9 +604,9 @@ if (set_value('class_id') == $class['id']) {
                     $this.button('loading');
                 },
                 success: function (data) {
-console.log(data);
                 if (data.status) {
-                var ck= $('#myModal .add_question_body').html(data.page);
+                $('#myModal .add_question_body').html(data.page);
+                QuestionDefinitionForm.initialize($('#formsubject'));
                 var elem = $('#myModal .add_question_body').find('.ckeditor');
                    $(elem).each(function(_, ckeditor) {
 
@@ -684,11 +692,10 @@ console.log(data);
         var form = $(this);
         var url = form.attr('action');
         var submit_button = form.find(':submit');
+        for (var instance in CKEDITOR.instances) {
+            CKEDITOR.instances[instance].updateElement();
+        }
         var post_params = form.serialize();
-
-        for (instance in CKEDITOR.instances) {
-                CKEDITOR.instances[instance].updateElement();
-            }
         $.ajax({
             type: "POST",
             url: url,
@@ -938,31 +945,6 @@ function loadQuestionAcademicChoices($form, resetSection) {
     $form.data('question-scope-request', request);
 }
 
-    $(document).on('change','#question_type',function(){
-      if($(this).val() == "singlechoice"){
-        $('.ans').show();
-        $('.ans_true_false').hide();
-        $('.ans_checkbox').hide();
-        $('.option_list').show();
-      }else if($(this).val() == "true_false"){
-        $('.ans').hide();
-        $('.ans_true_false').show();
-        $('.ans_checkbox').hide();
-        $('.option_list').hide();
-
-      }else if($(this).val() == "multichoice"){
-        $('.ans_true_false').hide();
-        $('.ans_checkbox').show();
-        $('.option_list').show();
-        $('.ans').hide();
-      }else if($(this).val() == "descriptive"){
-        $('.ans_true_false').hide();
-        $('.ans_checkbox').hide();
-        $('.option_list').hide();
-        $('.ans').hide();
-
-      }
-    });
 </script>
 
 <script type="text/javascript">

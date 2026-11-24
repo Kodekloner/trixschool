@@ -1,8 +1,5 @@
 <?php
 $paper_types = array('objective' => 'Objective', 'theory' => 'Theory / Essay');
-$allowed_question_types = array('singlechoice', 'multichoice', 'true_false', 'short_answer', 'numeric', 'matching', 'ordering', 'grouped_passage', 'long_answer');
-$native_question_types = array_intersect_key((array) $native_question_types, array_flip($allowed_question_types));
-$question_type = array_intersect_key((array) $question_type, array_flip($allowed_question_types));
 $can_manage_assessment = !empty($capabilities['can_manage_content']) && $this->rbac->hasPrivilege('online_examination', 'can_edit');
 $can_edit_assessment = !empty($editable) && $can_manage_assessment;
 $can_edit_questions = !empty($editable) && $this->rbac->hasPrivilege('add_questions_in_exam', 'can_edit');
@@ -25,7 +22,7 @@ foreach ($papers as $paper) {
     }, $paper['sections']);
 }
 $authored_question_json = array();
-foreach ((array) $authored_questions as $authored_question) {
+foreach ($can_edit_questions ? (array) $authored_questions : array() as $authored_question) {
     $definition = json_decode($authored_question['authoring_json'], true);
     if (!is_array($definition)) {
         continue;
@@ -34,7 +31,7 @@ foreach ((array) $authored_questions as $authored_question) {
         'id' => (int) $authored_question['id'],
         'paper_id' => (int) $authored_question['paper_id'],
         'paper_section_id' => empty($authored_question['paper_section_id']) ? '' : (int) $authored_question['paper_section_id'],
-        'question' => $authored_question['question'],
+        'question' => isset($definition['question_text']) ? $definition['question_text'] : $authored_question['question'],
         'marks' => $authored_question['marks'],
         'neg_marks' => $authored_question['neg_marks'],
         'display_order' => (int) $authored_question['display_order'],
@@ -305,7 +302,7 @@ foreach ((array) $authored_questions as $authored_question) {
                 <div class="box-tools"><button type="button" class="btn btn-box-tool" data-widget="collapse" aria-expanded="true" aria-label="Collapse structured question form" title="Collapse or expand"><i class="fa fa-minus" aria-hidden="true"></i></button></div>
             </div>
             <?php if (!empty($authored_question_json)) { ?>
-            <div class="box-body no-padding"><div class="table-responsive onlineexam-scroll"><table class="table table-condensed table-striped structured-question-table" style="margin-bottom:0"><thead><tr><th>Structured question</th><th>Paper / section</th><th>Type</th><th>Marks</th><th></th></tr></thead><tbody><?php foreach ((array) $authored_questions as $authored_question) { if (!isset($authored_question_json[(int) $authored_question['id']])) { continue; } $definition = $authored_question_json[(int) $authored_question['id']]['definition']; ?><tr><td><?php echo html_escape(mb_substr(trim(strip_tags($authored_question['question'])), 0, 100)); ?></td><td><?php echo html_escape($authored_question['paper_title'] . (!empty($authored_question['section_title']) ? ' / ' . $authored_question['section_title'] : '')); ?></td><td><?php echo html_escape(isset($native_question_types[$definition['presentation_type']]) ? $native_question_types[$definition['presentation_type']] : $definition['question_type']); ?></td><td><?php echo number_format((float) $authored_question['marks'], 2); ?></td><td><button type="button" class="btn btn-default btn-xs workflow-edit-authored" data-assignment-id="<?php echo (int) $authored_question['id']; ?>"><i class="fa fa-pencil"></i> Edit</button></td></tr><?php } ?></tbody></table></div></div>
+            <div class="box-body no-padding"><div class="table-responsive onlineexam-scroll"><table class="table table-condensed table-striped structured-question-table" style="margin-bottom:0"><thead><tr><th>Structured question</th><th>Paper / section</th><th>Type</th><th>Marks</th><th></th></tr></thead><tbody><?php foreach ((array) $authored_questions as $authored_question) { if (!isset($authored_question_json[(int) $authored_question['id']])) { continue; } $definition = $authored_question_json[(int) $authored_question['id']]['definition']; ?><tr><td><?php echo html_escape(mb_substr(trim(strip_tags($authored_question_json[(int) $authored_question['id']]['question'])), 0, 100)); ?></td><td><?php echo html_escape($authored_question['paper_title'] . (!empty($authored_question['section_title']) ? ' / ' . $authored_question['section_title'] : '')); ?></td><td><?php echo html_escape(isset($question_type[$definition['presentation_type']]) ? $question_type[$definition['presentation_type']] : $definition['question_type']); ?></td><td><?php echo number_format((float) $authored_question['marks'], 2); ?></td><td><button type="button" class="btn btn-default btn-xs workflow-edit-authored" data-assignment-id="<?php echo (int) $authored_question['id']; ?>"><i class="fa fa-pencil"></i> Edit</button></td></tr><?php } ?></tbody></table></div></div>
             <?php } ?>
             <form method="post" action="<?php echo site_url('admin/onlineexam/workflowQuestionAuthor'); ?>" id="workflow-author-form">
                 <?php echo $this->customlib->getCSRF(); ?>
@@ -317,39 +314,19 @@ foreach ((array) $authored_questions as $authored_question) {
                     <div class="row">
                         <div class="col-md-3"><div class="form-group"><label>Paper *</label><select name="paper_id" id="author_paper_id" class="form-control" required><option value="">Select paper</option><?php foreach ($papers as $paper) { ?><option value="<?php echo (int) $paper['id']; ?>"><?php echo html_escape($paper['title']); ?></option><?php } ?></select></div></div>
                         <div class="col-md-3"><div class="form-group"><label>Section</label><select name="paper_section_id" id="author_section_id" class="form-control"><option value="">No named section</option></select></div></div>
-                        <div class="col-md-6"><div class="form-group"><label>Question type *</label><select name="authored_question_type" id="author_question_type" class="form-control" required><option value="">Select type</option><?php foreach ($native_question_types as $value => $label) { ?><option value="<?php echo html_escape($value); ?>"><?php echo html_escape($label); ?></option><?php } ?></select></div></div>
-                    </div>
-
-                    <div class="workflow-passage-fields well well-sm" style="display:none">
-                        <div class="row">
-                            <div class="col-md-3"><div class="form-group"><label>Passage group key *</label><input type="text" name="passage_group_key" maxlength="64" class="form-control" placeholder="e.g. passage-1"><p class="help-block">Use the same key and text for every child question in this passage.</p></div></div>
-                            <div class="col-md-3"><div class="form-group"><label>Passage title *</label><input type="text" name="passage_title" maxlength="191" class="form-control" placeholder="Read the passage below"></div></div>
-                            <div class="col-md-3"><div class="form-group"><label>Child response *</label><select name="passage_response_type" id="passage_response_type" class="form-control"><option value="singlechoice">Single choice</option><option value="multichoice">Multiple choice</option><option value="true_false">True / False</option><option value="short_answer">Short answer</option><option value="numeric">Numeric</option><option value="long_answer">Long answer</option></select></div></div>
-                        </div>
-                        <div class="form-group"><label>Passage text *</label><textarea name="passage_text" rows="6" class="form-control" placeholder="Enter the source passage once; questions with the same group key display beneath it."></textarea></div>
+                        <div class="col-md-6"><div class="form-group"><label>Question type *</label><select name="authored_question_type" id="author_question_type" class="form-control question-definition-type" required><option value="">Select type</option><?php foreach ($question_type as $value => $label) { ?><option value="<?php echo html_escape($value); ?>"><?php echo html_escape($label); ?></option><?php } ?></select></div></div>
                     </div>
 
                     <div class="form-group"><label>Question / prompt *</label><textarea name="question_text" rows="4" class="form-control" required></textarea></div>
 
-                    <div class="workflow-author-fields workflow-choice-fields" style="display:none">
-                        <div class="row">
-                            <div class="col-md-8"><div class="form-group"><label>Options *</label><textarea name="answer_options" rows="6" class="form-control" placeholder="Enter one option per line"></textarea></div></div>
-                            <div class="col-md-4"><div class="form-group"><label>Correct option number(s) *</label><input type="text" name="correct_choice" class="form-control" placeholder="1 or 1,3"><p class="help-block">For single choice enter one option number. For multiple choice separate all correct option numbers with commas.</p></div></div>
-                        </div>
-                    </div>
-                    <div class="workflow-author-fields workflow-true-false-fields" style="display:none"><div class="form-group"><label>Correct answer *</label><select name="true_false_answer" class="form-control"><option value="">Select</option><option value="true">True</option><option value="false">False</option></select></div></div>
-                    <div class="workflow-author-fields workflow-short-answer-fields" style="display:none"><div class="form-group"><label>Accepted answers *</label><textarea name="accepted_answers" rows="4" class="form-control" placeholder="Enter one accepted answer per line"></textarea><p class="help-block">Comparison ignores surrounding spaces and letter case.</p></div></div>
-                    <div class="workflow-author-fields workflow-numeric-fields" style="display:none"><div class="row"><div class="col-md-6"><div class="form-group"><label>Correct numeric value *</label><input type="number" step="any" name="numeric_answer" class="form-control"></div></div><div class="col-md-6"><div class="form-group"><label>Accepted tolerance *</label><input type="number" step="any" min="0" name="numeric_tolerance" value="0" class="form-control"><p class="help-block">Example: answer 12.5 with tolerance 0.1 accepts 12.4 through 12.6.</p></div></div></div></div>
-                    <div class="workflow-author-fields workflow-matching-fields" style="display:none"><div class="form-group"><label>Matching pairs *</label><textarea name="matching_pairs" rows="6" class="form-control" placeholder="Item A => Match 1&#10;Item B => Match 2"></textarea><p class="help-block">Enter one pair per line using <code>Left =&gt; Right</code>. Candidates receive a dropdown for each left item.</p></div></div>
-                    <div class="workflow-author-fields workflow-ordering-fields" style="display:none"><div class="form-group"><label>Items in the correct order *</label><textarea name="ordering_items" rows="6" class="form-control" placeholder="First step&#10;Second step&#10;Third step"></textarea><p class="help-block">The candidate sees a shuffled choice list and selects the item for each position.</p></div></div>
-                    <div class="workflow-author-fields workflow-manual-fields" style="display:none"><div class="alert alert-info">Theory responses are reviewed and marked by an authorized teacher after submission.</div></div>
+                    <?php $this->load->view('admin/question/_definition_fields'); ?>
 
                     <div class="row">
                         <div class="col-md-2"><div class="form-group"><label>Marks *</label><input type="number" name="marks" min="0.01" max="10000" step="0.01" value="1" class="form-control" required></div></div>
                         <div class="col-md-2"><div class="form-group"><label>Negative mark</label><input type="number" name="neg_marks" min="0" step="0.01" value="0" class="form-control" <?php echo empty($exam->is_neg_marking) ? 'disabled' : ''; ?>></div></div>
                         <div class="col-md-2"><div class="form-group"><label>Display order</label><input type="number" name="display_order" min="0" value="0" class="form-control"></div></div>
                         <div class="col-md-2"><div class="form-group"><label>&nbsp;</label><div><label><input type="hidden" name="is_compulsory" value="0"><input type="checkbox" name="is_compulsory" value="1" checked> Compulsory</label></div></div></div>
-                        <div class="col-md-4"><div class="form-group"><label>Marking scheme / rubric</label><textarea name="marking_scheme" rows="3" class="form-control" placeholder="Required for Theory answer review"></textarea></div></div>
+                        <div class="col-md-4 question-definition-scheme"><div class="form-group"><label>Marking scheme / rubric</label><textarea name="marking_scheme" rows="3" class="form-control" placeholder="Required for Theory answer review"></textarea></div></div>
                     </div>
                 </div>
                 <div class="box-footer workflow-author-actions"><button type="button" class="btn btn-default workflow-author-reset" style="display:none"><i class="fa fa-times"></i> Cancel editing</button><button type="submit" class="btn btn-primary workflow-author-submit"><i class="fa fa-plus"></i> Create and assign question</button></div>
@@ -407,6 +384,7 @@ foreach ((array) $authored_questions as $authored_question) {
 </div>
 
 <?php $this->load->view('admin/onlineexam/_setup_validation'); ?>
+<script src="<?php echo base_url('backend/js/question-definition-form.js'); ?>"></script>
 <script>
 (function ($) {
     'use strict';
@@ -494,37 +472,14 @@ foreach ((array) $authored_questions as $authored_question) {
     }
 
     function updateAuthorFields() {
-        var selectedType = $('#author_question_type').val();
-        var isPassage = selectedType === 'grouped_passage';
-        var responseType = isPassage ? $('#passage_response_type').val() : selectedType;
-        $('.workflow-passage-fields').toggle(isPassage)
-            .find('input, textarea, select').prop('required', isPassage);
-        $('.workflow-author-fields').hide().find('input, textarea, select').prop('required', false);
-        $('textarea[name="marking_scheme"]').prop('required', false);
-
-        if (responseType === 'singlechoice' || responseType === 'multichoice') {
-            $('.workflow-choice-fields').show().find('textarea, input').prop('required', true);
-            $('input[name="correct_choice"]').attr('placeholder', responseType === 'singlechoice' ? 'e.g. 2' : 'e.g. 1,3');
-        } else if (responseType === 'true_false') {
-            $('.workflow-true-false-fields').show().find('select').prop('required', true);
-        } else if (responseType === 'short_answer') {
-            $('.workflow-short-answer-fields').show().find('textarea').prop('required', true);
-        } else if (responseType === 'numeric') {
-            $('.workflow-numeric-fields').show().find('input').prop('required', true);
-        } else if (responseType === 'matching') {
-            $('.workflow-matching-fields').show().find('textarea').prop('required', true);
-        } else if (responseType === 'ordering') {
-            $('.workflow-ordering-fields').show().find('textarea').prop('required', true);
-        } else if (responseType === 'long_answer') {
-            $('.workflow-manual-fields').show();
-            $('textarea[name="marking_scheme"]').prop('required', true);
-        }
+        QuestionDefinitionForm.update($('#workflow-author-form'));
     }
 
     function resetAuthorForm() {
         var form = $('#workflow-author-form')[0];
         if (!form) { return; }
         form.reset();
+        QuestionDefinitionForm.setAnswers($(form).find('.question-long-answers'), []);
         $('#workflow-author-form input[name="onlineexam_question_id"]').val('');
         $('#workflow-author-title').text('Create a structured question');
         $('.workflow-author-submit').html('<i class="fa fa-plus"></i> Create and assign question');
@@ -537,15 +492,12 @@ foreach ((array) $authored_questions as $authored_question) {
         var record = authoredQuestions[assignmentId], form = $('#workflow-author-form');
         if (!record || !record.definition) { errorMsg('The structured question definition could not be loaded.'); return; }
         resetAuthorForm();
-        var definition = record.definition, options = definition.options || {}, correct = definition.correct_answer;
+        var definition = record.definition;
         form.find('input[name="onlineexam_question_id"]').val(record.id);
         form.find('[name="paper_id"]').val(record.paper_id);
         updateAuthorSections();
         form.find('[name="paper_section_id"]').val(record.paper_section_id || '');
-        var presentationType = definition.presentation_type === 'grouped_passage' ? 'grouped_passage' : definition.question_type;
-        form.find('[name="authored_question_type"]').val(presentationType);
-        form.find('[name="passage_response_type"]').val(definition.question_type);
-        updateAuthorFields();
+        QuestionDefinitionForm.fill(form, definition);
         form.find('[name="question_text"]').val(record.question || '');
         form.find('[name="marks"]').val(record.marks);
         form.find('[name="neg_marks"]').val(record.neg_marks || 0);
@@ -553,36 +505,6 @@ foreach ((array) $authored_questions as $authored_question) {
         form.find('[name="is_compulsory"]').prop('checked', parseInt(record.is_compulsory || 0, 10) === 1);
         form.find('[name="marking_scheme"]').val(record.marking_scheme || '');
 
-        if (definition.passage) {
-            form.find('[name="passage_group_key"]').val(definition.passage.group_key || '');
-            form.find('[name="passage_title"]').val(definition.passage.title || '');
-            form.find('[name="passage_text"]').val(definition.passage.text || '');
-        }
-        if (definition.question_type === 'singlechoice' || definition.question_type === 'multichoice') {
-            var optionKeys = Object.keys(options), optionLabels = [];
-            $.each(optionKeys, function (_, key) { optionLabels.push(options[key]); });
-            form.find('[name="answer_options"]').val(optionLabels.join('\n'));
-            var correctKeys = $.isArray(correct) ? correct : [correct], correctNumbers = [];
-            $.each(correctKeys, function (_, key) { var index = $.inArray(key, optionKeys); if (index >= 0) { correctNumbers.push(index + 1); } });
-            form.find('[name="correct_choice"]').val(correctNumbers.join(','));
-        } else if (definition.question_type === 'true_false') {
-            form.find('[name="true_false_answer"]').val(correct);
-        } else if (definition.question_type === 'short_answer') {
-            form.find('[name="accepted_answers"]').val(($.isArray(correct) ? correct : [correct]).join('\n'));
-        } else if (definition.question_type === 'numeric') {
-            form.find('[name="numeric_answer"]').val(correct && correct.value !== undefined ? correct.value : '');
-            form.find('[name="numeric_tolerance"]').val(correct && correct.tolerance !== undefined ? correct.tolerance : 0);
-        } else if (definition.question_type === 'matching') {
-            var rightLabels = {}, pairs = [];
-            $.each(options.matching_right || [], function (_, item) { rightLabels[item.id] = item.label; });
-            $.each(options.matching_left || [], function (_, item) { pairs.push(item.label + ' => ' + (rightLabels[correct[item.id]] || '')); });
-            form.find('[name="matching_pairs"]').val(pairs.join('\n'));
-        } else if (definition.question_type === 'ordering') {
-            var itemLabels = {}, ordered = [];
-            $.each(options.dynamic || [], function (_, item) { itemLabels[item.id] = item.option; });
-            $.each($.isArray(correct) ? correct : [], function (_, itemId) { if (itemLabels[itemId] !== undefined) { ordered.push(itemLabels[itemId]); } });
-            form.find('[name="ordering_items"]').val(ordered.join('\n'));
-        }
         $('#workflow-author-title').text('Edit structured question');
         $('.workflow-author-submit').html('<i class="fa fa-save"></i> Save structured question');
         $('.workflow-author-reset').show();
@@ -611,6 +533,9 @@ foreach ((array) $authored_questions as $authored_question) {
                 $('#builder_question_scope_notice').text(scopeMessage).toggle(!!scopeMessage);
                 $('#builder_question_status').text(scopeMessage || (response.content ? 'Question list updated.' : 'No matching questions found.'));
                 updateBankNegativeMarks();
+                $('#builder_question_results .question-marking-override').each(function () {
+                    QuestionDefinitionForm.updateAssignment($(this));
+                });
             },
             error: function (xhr, status) {
                 if (status === 'abort') { return; }
@@ -635,7 +560,6 @@ foreach ((array) $authored_questions as $authored_question) {
         $('[aria-controls="' + this.id + '"]').attr('aria-expanded', event.type === 'shown');
     });
     $('#author_paper_id').on('change', updateAuthorSections);
-    $('#author_question_type, #passage_response_type').on('change', updateAuthorFields);
     $(document).on('click', '.workflow-edit-authored', function () { editAuthoredQuestion(parseInt($(this).data('assignment-id'), 10)); });
     $(document).on('click', '.workflow-author-reset', resetAuthorForm);
     $('#builder_question_filter').on('submit', function (event) { event.preventDefault(); loadQuestions(1); });
@@ -659,8 +583,12 @@ foreach ((array) $authored_questions as $authored_question) {
             neg_marks: row.find('.question-neg-marks').val() || 0,
             display_order: row.find('.question-order').val(),
             is_compulsory: row.find('.question-compulsory').is(':checked') ? 1 : 0,
-            marking_scheme: row.find('.question-scheme').val()
-            ,onlineexam_workflow_token: workflowToken
+            marking_scheme: row.find('.question-scheme').val(),
+            marking_override: row.find('.question-marking-override').val() || 'bank',
+            long_accepted_answers: row.find('.question-assignment-automatic textarea:enabled').map(function () {
+                return this.value;
+            }).get(),
+            onlineexam_workflow_token: workflowToken
         }, null, 'json').done(function (response) {
             publishReadiness = response.publish_readiness || null;
             if (response.status) {
@@ -745,6 +673,7 @@ foreach ((array) $authored_questions as $authored_question) {
         if (retainedInput.form === 'author') {
             updateAuthorSections();
             restoreValues();
+            QuestionDefinitionForm.setAnswers($restoreForm.find('.question-long-answers'), restored.long_accepted_answers || []);
             updateAuthorFields();
             if (parseInt(restored.onlineexam_question_id || 0, 10) > 0) {
                 $('#workflow-author-title').text('Edit structured question');

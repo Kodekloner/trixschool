@@ -241,6 +241,19 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
+.onlineexam-ui .question-passage-tag {
+    display: inline-block;
+    max-width: 100%;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.onlineexam-ui .question-assignment-table .question-marking-override {
+    min-width: 205px;
+}
+.onlineexam-ui .question-long-answer-list textarea + textarea {
+    margin-top: 6px;
+}
 .onlineexam-ui .question-assignment-table .question-type-cell {
     width: 130px;
     min-width: 130px;

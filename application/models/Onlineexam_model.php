@@ -1237,12 +1237,41 @@ class Onlineexam_model extends MY_model
         return $this->db->delete('onlineexam_paper_sections');
     }
 
+    public function getWorkflowQuestionAssignment($onlineexam_id, $question_id)
+    {
+        return $this->db->where('onlineexam_id', (int) $onlineexam_id)
+            ->where('question_id', (int) $question_id)->get('onlineexam_questions')->row_array();
+    }
+
+    private function lockDraftForQuestionWrite($onlineexam_id)
+    {
+        $exam = $this->db->query(
+            'SELECT lifecycle_status FROM onlineexam WHERE id = ? FOR UPDATE', array((int) $onlineexam_id)
+        )->row();
+        return $exam && $exam->lifecycle_status === 'draft';
+    }
+
+    private function assignmentPassageMatches(array $assignment, $exclude_assignment_id = null)
+    {
+        $definition = question_definition_decode(isset($assignment['authoring_json']) ? $assignment['authoring_json'] : '');
+        if (empty($definition['passage'])) {
+            return true;
+        }
+        $passage = $definition['passage'];
+        $existing = $this->getWorkflowPassageDefinition($assignment['onlineexam_id'], $passage['group_key'], $exclude_assignment_id, $assignment['paper_id']);
+        return !$existing || question_definition_passages_match($existing, $passage);
+    }
+
     public function assignWorkflowQuestion($data)
     {
         if (!array_key_exists('is_compulsory', $data)) {
             $data['is_compulsory'] = 1;
         }
         $this->db->trans_begin();
+        if (!$this->lockDraftForQuestionWrite($data['onlineexam_id'])) {
+            $this->db->trans_rollback();
+            return false;
+        }
         $source_question = $this->db->query(
             'SELECT `id` FROM `questions` WHERE `id` = '
             . $this->db->escape((int) $data['question_id'])
@@ -1267,6 +1296,10 @@ class Onlineexam_model extends MY_model
             ->where('question_id', (int) $data['question_id'])
             ->get('onlineexam_questions')->row_array();
 
+        if (!$this->assignmentPassageMatches($data, $existing ? (int) $existing['id'] : null)) {
+            $this->db->trans_rollback();
+            return false;
+        }
         if ($existing) {
             $data['id'] = (int) $existing['id'];
             $this->db->where('id', $data['id'])->update('onlineexam_questions', $data);
@@ -1295,6 +1328,10 @@ class Onlineexam_model extends MY_model
             $assignment['is_compulsory'] = 1;
         }
         $this->db->trans_begin();
+        if (!$this->lockDraftForQuestionWrite($assignment['onlineexam_id']) || !$this->assignmentPassageMatches($assignment)) {
+            $this->db->trans_rollback();
+            return false;
+        }
         $this->db->insert('questions', $source);
         $question_id = (int) $this->db->insert_id();
         if ($question_id <= 0) {
@@ -1329,11 +1366,14 @@ class Onlineexam_model extends MY_model
     }
 
     /** Return a passage definition already used in this draft, if any. */
-    public function getWorkflowPassageDefinition($onlineexam_id, $group_key, $exclude_assignment_id = null)
+    public function getWorkflowPassageDefinition($onlineexam_id, $group_key, $exclude_assignment_id = null, $paper_id = null)
     {
         $this->db->select('id, authoring_json')
             ->where('onlineexam_id', (int) $onlineexam_id)
             ->where('authoring_json IS NOT NULL', null, false);
+        if ($paper_id !== null) {
+            $this->db->where('paper_id', (int) $paper_id);
+        }
         if ($exclude_assignment_id !== null) {
             $this->db->where('id !=', (int) $exclude_assignment_id);
         }
@@ -1395,6 +1435,10 @@ class Onlineexam_model extends MY_model
         }
 
         $this->db->trans_begin();
+        if (!$this->lockDraftForQuestionWrite($onlineexam_id) || !$this->assignmentPassageMatches($assignment, $assignment_id)) {
+            $this->db->trans_rollback();
+            return false;
+        }
         $original_question_id = (int) $reference['question_id'];
         $locked_source = $this->db->query(
             'SELECT `id` FROM `questions` WHERE `id` = ' . $this->db->escape($original_question_id) . ' LIMIT 1 FOR UPDATE'

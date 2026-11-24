@@ -12,6 +12,8 @@ if ($socket[0] !== '/' || !preg_match('/^[a-zA-Z0-9_]*test[a-zA-Z0-9_]*$/', $dat
 define('BASEPATH', __DIR__ . '/../system/');
 define('APPPATH', __DIR__ . '/../application/');
 define('ENVIRONMENT', 'testing');
+define('INSERT_RECORD_CONSTANT', 'Insert');
+define('UPDATE_RECORD_CONSTANT', 'Update');
 function log_message($level, $message) {}
 function is_php($version) { return version_compare(PHP_VERSION, $version, '>='); }
 function show_error($message) { throw new RuntimeException(is_array($message) ? implode('; ', $message) : $message); }
@@ -24,7 +26,7 @@ class CI_Model {
     public function __isset($name) { return isset($GLOBALS['review_services'][$name]); }
 }
 class CI_Migration extends CI_Model {}
-class MY_model extends CI_Model {}
+class MY_model extends CI_Model { public function log($message, $record_id = null, $action = null) {} }
 class ReviewTestSettings {
     public function getCurrentSession() { return 1; }
     public function getSetting() { return (object) array('class_teacher'=>'yes','my_question'=>'1'); }
@@ -40,6 +42,7 @@ class ReviewTestSession {
 }
 class ReviewTestInput { public function ip_address() { return '127.0.0.1'; } }
 class ReviewTestLoader {
+    public function helper($name) { require_once APPPATH . 'helpers/' . $name . '_helper.php'; }
     public function library($name) {
         if (!isset($GLOBALS['review_services'][$name])) {
             require_once APPPATH . 'libraries/' . ucfirst($name) . '.php';
@@ -71,12 +74,15 @@ foreach ($matches[0] as $statement) { $db->query($statement); }
 $db->query("CREATE TABLE onlineexam (id INT AUTO_INCREMENT PRIMARY KEY, workflow_version INT, revision INT, session_id INT, class_id INT, subject_id INT,
     term VARCHAR(20), purpose VARCHAR(24), result_adapter VARCHAR(32), target_component VARCHAR(20), target_max_score DECIMAL(10,2),
     lifecycle_status VARCHAR(24), frozen_at DATETIME, exam_from DATETIME, exam_to DATETIME, is_active INT, is_random_question INT DEFAULT 0,
-    is_neg_marking INT DEFAULT 0, lifecycle_checked_at DATETIME NULL, exam VARCHAR(100) DEFAULT 'Test assessment', duration TIME DEFAULT '00:30:00')");
+    is_neg_marking INT DEFAULT 0, lifecycle_checked_at DATETIME NULL, exam VARCHAR(100) DEFAULT 'Test assessment', duration TIME DEFAULT '00:30:00',
+    attempt INT NOT NULL DEFAULT 1, result_config_snapshot LONGTEXT NULL, published_at DATETIME NULL)");
 $db->query("CREATE TABLE onlineexam_students (id INT AUTO_INCREMENT PRIMARY KEY, onlineexam_id INT, student_session_id INT,
     candidate_status VARCHAR(24) DEFAULT 'assigned', is_attempted INT DEFAULT 0, UNIQUE KEY candidate (onlineexam_id,student_session_id))");
 $db->query("CREATE TABLE students (id INT PRIMARY KEY, is_active VARCHAR(10), firstname VARCHAR(30) DEFAULT 'Test', middlename VARCHAR(30) DEFAULT '', lastname VARCHAR(30) DEFAULT 'Student', admission_no VARCHAR(30) DEFAULT '')");
 $db->query("CREATE TABLE student_session (id INT PRIMARY KEY, student_id INT, session_id INT, class_id INT, section_id INT)");
-$db->query("CREATE TABLE onlineexam_questions (id INT PRIMARY KEY, onlineexam_id INT NULL, paper_id INT NULL, question_id INT NULL, is_compulsory TINYINT DEFAULT 0)");
+$db->query("CREATE TABLE onlineexam_questions (id INT AUTO_INCREMENT PRIMARY KEY, onlineexam_id INT NULL, paper_id INT NULL, question_id INT NULL,
+    paper_section_id INT NULL, display_order INT DEFAULT 0, is_compulsory TINYINT DEFAULT 0, authoring_json LONGTEXT NULL,
+    marking_scheme LONGTEXT NULL, marks DECIMAL(10,2) DEFAULT 1, neg_marks DECIMAL(10,2) DEFAULT 0)");
 $db->query("CREATE TABLE score (ID INT AUTO_INCREMENT PRIMARY KEY, StudentID INT, ClassID INT, SectionID INT, SubjectID INT,
     Session VARCHAR(20), Term VARCHAR(20), ca1 DECIMAL(10,2) DEFAULT 0)");
 $db->query("CREATE TABLE subjects (id INT PRIMARY KEY, name VARCHAR(100), code VARCHAR(10))");
@@ -245,7 +251,9 @@ foreach ($shared_sources as $shared_source) {
     $answer = $db->where('question_id',(int)$shared_source['id'])->get('question_answers')->row_array();
     review_assert(count($options) === 2 && (int)$answer['option_id'] === (int)$options[1]['id'], 'Copied dynamic answers must reference the copied option IDs.');
 }
-$migration_139_sql = substr($all_school_sql, $migration_139_start);
+$next_migration = preg_match('/^-- Migration [0-9]+:/m', $all_school_sql, $match, PREG_OFFSET_CAPTURE, $migration_139_start)
+    ? $match[0][1] : strlen($all_school_sql);
+$migration_139_sql = substr($all_school_sql, $migration_139_start, $next_migration - $migration_139_start);
 foreach (array(1, 2) as $run) {
     review_assert($db->conn_id->multi_query($migration_139_sql), 'The all-school migration 139 SQL must start successfully.');
     do { if ($result = $db->conn_id->store_result()) { $result->free(); } } while ($db->conn_id->more_results() && $db->conn_id->next_result());
@@ -461,4 +469,102 @@ review_assert($review->overview($criteria,$scope)['columns'] === array(), 'Remov
 review_assert($attempts->getCandidateContext(1,1) === null, 'Archived assessments must be hidden from candidate context.');
 review_assert(empty($operations->rescheduleCandidatePaper(1,1,2,$start_now,$end_later,'Archived',10,$scope)['success']), 'Archived assessments cannot be rescheduled.');
 review_assert($db->count_all('onlineexam_candidate_paper_history') >= 5, 'Recovery must retain immutable history.');
+// Reuse bank questions in a grouped Theory paper, then exercise the frozen marking modes.
+$db->query("CREATE TABLE assigncatoclass (ClassID INT PRIMARY KEY, ResultType VARCHAR(30), ResultSettingID INT)");
+$db->query("CREATE TABLE resultsetting (ResultSettingID INT PRIMARY KEY, NumberOfCA INT, CA1Score DECIMAL(5,2), CA1Title VARCHAR(30), MidTermCaToUse VARCHAR(30))");
+$db->query("INSERT INTO assigncatoclass VALUES (1,'standard',1)");
+$db->query("INSERT INTO resultsetting VALUES (1,1,20,'First Test','')");
+$theory_id = $legacy->saveWorkflow(array_replace($draft_record, array(
+    'subject_id'=>2, 'purpose'=>'ca', 'target_component'=>'ca1', 'target_max_score'=>20,
+    'exam_from'=>$start_now, 'exam_to'=>$end_later, 'exam'=>'English grouped Theory',
+)), array(2));
+review_assert($theory_id > 0, 'The Theory fixture must reserve its result slot.');
+$theory_paper = $legacy->saveWorkflowPaper(array_replace($paper_data, array(
+    'onlineexam_id'=>$theory_id, 'title'=>'Grouped Theory', 'starts_at'=>$start_now, 'ends_at'=>$end_later,
+)));
+review_assert($theory_paper > 0, 'The Theory fixture needs a paper.');
+$passage_definition = array('version'=>1, 'presentation_type'=>'grouped_passage', 'question_type'=>'long_answer',
+    'options'=>array(), 'correct_answer'=>null, 'marking_scheme'=>'Award marks for clear reasoning.',
+    'response_schema'=>array('version'=>1, 'input'=>'long_answer', 'marking_mode'=>'manual'),
+    'passage'=>array('group_key'=>'garden-1', 'title'=>'The School Garden', 'text'=>'Amina planted beans.'));
+$source = question_definition_legacy_columns($passage_definition) + array(
+    'staff_id'=>10, 'session_id'=>1, 'term'=>'1st', 'class_id'=>1, 'section_id'=>2, 'subject_id'=>2, 'question'=>'What was planted?');
+$auto_question_id = $question_bank->add($source, json_encode($passage_definition));
+$manual_question_id = $question_bank->add(array_replace($source, array('question'=>'Explain how you know.')), json_encode($passage_definition));
+review_assert($auto_question_id > 0 && $manual_question_id > 0, 'Bank rows and their structured definitions must save together.');
+require_once APPPATH . 'models/Onlineexamquestion_model.php';
+$picker = new Onlineexamquestion_model();
+$picker_filters = array('question_type'=>'grouped_passage','question_session_id'=>1,'question_term'=>'1st',
+    'class_id'=>1,'subject'=>2,'allowed_section_ids'=>array(2),'allowed_question_types'=>array('long_answer'));
+$picker_rows = $picker->getByExamID($theory_id, 1, 0, $picker_filters);
+review_assert(count($picker_rows) === 1 && $picker->getCountByExamID($theory_id, $picker_filters) === 2
+    && question_definition_passage_title(question_definition_decode($picker_rows[0]->definition_json)) === 'The School Garden',
+    'The grouped filter and pagination must retain the passage title and academic scope.');
+$copied_passage = $question_bank->copyToContext(array($auto_question_id), array(
+    'session_id'=>1,'term'=>'2nd','class_id'=>1,'section_id'=>2,'subject_id'=>2,
+));
+$copies = $question_bank->getCopyCandidates(1, array('term'=>'2nd','question_type'=>'grouped_passage'));
+review_assert(!empty($copied_passage['success']) && count($copies) === 1
+    && question_definition_passage_title(question_definition_decode($copies[0]['definition_json'])) === 'The School Garden',
+    'Copying a grouped question must preserve the passage metadata and honor the context filters.');
+$assignment = array('onlineexam_id'=>$theory_id,'paper_id'=>$theory_paper,'marks'=>10,'neg_marks'=>0,
+    'marking_scheme'=>$passage_definition['marking_scheme']);
+review_assert($legacy->assignWorkflowQuestion($assignment + array('question_id'=>$manual_question_id)) > 0,
+    'A bank assignment must copy the original rubric and definition.');
+$override = $passage_definition;
+$override['marking_override'] = 'automatic';
+$override['marking_scheme'] = '';
+$override['question_text'] = $source['question'];
+$marking_errors = question_definition_set_marking($override['response_schema'], $override['correct_answer'],
+    'automatic', array('Beans', 'Bean seeds'), '');
+review_assert(!$marking_errors, 'The draft override must accept multiple complete responses.');
+$conflict_override = $override;
+$conflict_override['passage']['title'] = 'Conflicting title';
+review_assert($legacy->assignWorkflowQuestion(array_replace($assignment, array('question_id'=>$auto_question_id,
+    'authoring_json'=>json_encode($conflict_override)))) === false, 'Assigning a conflicting passage must fail.');
+review_assert($legacy->assignWorkflowQuestion(array_replace($assignment, array('question_id'=>$auto_question_id,
+    'authoring_json'=>json_encode($override),'marking_scheme'=>''))) > 0
+    && question_definition_marking_mode($question_bank->getDefinition($auto_question_id)['response_schema']) === 'manual',
+    'The draft override must leave the bank default intact.');
+review_assert(!$workflow->validateAssessment($theory_id)['valid'], 'Objective papers must reject both Long answer modes.');
+$db->where('id', $theory_paper)->update('onlineexam_papers', array('paper_type'=>'theory'));
+$published_theory = $workflow->publishAssessment($theory_id, 10);
+review_assert(!empty($published_theory['success']), 'The grouped Theory paper must publish. ' . json_encode($published_theory));
+$question_bank->add(array_replace($source, array('id'=>$auto_question_id,'question'=>'A revised reusable prompt.')), json_encode($passage_definition));
+$db->insert('onlineexam_students', array('onlineexam_id'=>$theory_id,'student_session_id'=>4));
+$started_theory = $attempts->startPaper(4, $theory_id, $theory_paper);
+review_assert(!empty($started_theory['status']), 'The candidate must be able to open the mixed Theory paper. ' . json_encode($started_theory));
+$theory_attempt = (int) $started_theory['attempt']->id;
+$theory_questions = $attempts->getPaperQuestions($theory_attempt, $theory_id, $theory_paper, 1);
+$by_source = array_column($theory_questions, null, 'source_question_id');
+review_assert($by_source[$auto_question_id]->question_text === 'What was planted?'
+    && $by_source[$auto_question_id]->passage_group_key === $by_source[$manual_question_id]->passage_group_key
+    && !isset($by_source[$auto_question_id]->correct_answer_json),
+    'Both questions must retain one frozen passage and the candidate query must omit answer keys.');
+$theory_submitted = $attempts->submitPaper(4, $theory_attempt, $theory_paper, $started_theory['attempt']->submission_key, array(
+    array('question_snapshot_id'=>(int)$by_source[$auto_question_id]->id,'response'=>'  BEAN SEEDS ','client_sequence'=>100),
+    array('question_snapshot_id'=>(int)$by_source[$manual_question_id]->id,'response'=>'The passage says Amina planted beans.','client_sequence'=>101),
+));
+review_assert(!empty($theory_submitted['status']), 'The complete Theory paper must submit. ' . json_encode($theory_submitted));
+$marking_scope = array('section_ids'=>array(2));
+$detail = $operations->attemptMarkingDetail($theory_id, $theory_attempt, $marking_scope);
+$pending = $detail['answers'];
+review_assert(count($pending) === 1 && $pending[0]['question_text'] === 'Explain how you know.',
+    'The teacher must see the one submitted manual answer.');
+$saved_marks = $db->where('attempt_id', $theory_attempt)->get('onlineexam_attempt_answers')->result_array();
+$answer_by_question = array_column($saved_marks, null, 'question_snapshot_id');
+review_assert((float) $answer_by_question[$by_source[$auto_question_id]->id]['auto_mark'] === 10.0,
+    'The frozen automatic alternative must receive full marks.');
+$before_review = $workflow->finalizeAttempt($theory_attempt, 10);
+review_assert(!empty($before_review['pending_marking']), 'An answered manual item must hold finalization.');
+$wrong_marking_scope = $operations->saveManualMark($theory_id, $pending[0]['id'], 7, array(), '', 'finalized', 10, array('section_ids'=>array(1)));
+review_assert(empty($wrong_marking_scope['success']), 'A marker from another arm must not change the answer mark.');
+$automatic_mark_change = $operations->saveManualMark($theory_id, $answer_by_question[$by_source[$auto_question_id]->id]['id'],
+    7, array(), '', 'finalized', 10, $marking_scope);
+review_assert(empty($automatic_mark_change['success']), 'A marker must not overwrite an automatic score.');
+$marked = $operations->saveManualMark($theory_id, $pending[0]['id'], 7, array(), '', 'finalized', 10, $marking_scope);
+review_assert(!empty($marked['success']), 'The authorized marker can give partial credit. ' . json_encode($marked));
+$final_theory = $operations->finalizeManualMarking($theory_id, $theory_attempt, 10, $marking_scope);
+review_assert(!empty($final_theory['success']) && (float) $db->where('id', $theory_attempt)->get('onlineexam_candidate_attempts')->row()->final_score === 17.0,
+    'Finalizing the manual answer must combine it with the automatic ten marks.');
 echo "candidate review real-model MySQL tests passed\n";

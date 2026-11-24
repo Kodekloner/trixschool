@@ -859,7 +859,7 @@ class Onlineexamattempt_model extends CI_Model
     /** Persist one validated answer while the caller owns the attempt transaction. */
     protected function persistAnswerInOpenTransaction($owned, $attempt_id, $question_snapshot_id, $response, $client_sequence = null, $enforce_selection_limit = true)
     {
-        $normalized = $this->normalizeResponse($response);
+        $normalized = $this->normalizeResponse($response, $owned->question_type);
         $response_validation = $this->validateAndNormalizeResponse($owned, $normalized);
         if (!$response_validation['valid']) {
             return array('status' => false, 'message' => $response_validation['message']);
@@ -1149,7 +1149,7 @@ class Onlineexamattempt_model extends CI_Model
             if (!$owned_question || (int) $owned_question->paper_id !== (int) $paper_id) {
                 return false;
             }
-            $normalized = $this->normalizeResponse($answer['response']);
+            $normalized = $this->normalizeResponse($answer['response'], $owned_question->question_type);
             $validation = $this->validateAndNormalizeResponse($owned_question, $normalized);
             if (empty($validation['valid'])) {
                 return false;
@@ -1500,13 +1500,16 @@ class Onlineexamattempt_model extends CI_Model
         return $row;
     }
 
-    protected function normalizeResponse($response)
+    protected function normalizeResponse($response, $question_type = '')
     {
         if (is_array($response)) {
             return $response;
         }
         if (is_string($response)) {
             $trimmed = trim($response);
+            if ($question_type === 'long_answer') {
+                return $trimmed;
+            }
             if ($trimmed !== '' && in_array(substr($trimmed, 0, 1), array('[', '{', '"'), true)) {
                 $decoded = json_decode($trimmed, true);
                 if (json_last_error() === JSON_ERROR_NONE) {
@@ -1611,8 +1614,11 @@ class Onlineexamattempt_model extends CI_Model
 
     protected function autoMark($question, $response, $is_answered)
     {
-        $manual_types = array('long_answer');
-        if (in_array($question->question_type, $manual_types, true)) {
+        $long_answer = $question->question_type === 'long_answer';
+        if ($long_answer) {
+            $schema = json_decode(isset($question->response_schema_json) ? $question->response_schema_json : '', true);
+        }
+        if ($long_answer && (!isset($schema['marking_mode']) || $schema['marking_mode'] !== 'automatic')) {
             return array(
                 'is_correct' => null,
                 'auto_mark' => null,
@@ -1638,7 +1644,7 @@ class Onlineexamattempt_model extends CI_Model
         }
         $is_correct = $this->responsesEqual($response, $correct, $question->question_type);
         $auto_mark = $is_correct ? (float) $question->marks : 0.0;
-        if (!$is_correct && (int) $question->is_neg_marking === 1) {
+        if (!$is_correct && !$long_answer && (int) $question->is_neg_marking === 1) {
             $auto_mark = -abs((float) $question->neg_marks);
         }
         return array(
@@ -1687,11 +1693,18 @@ class Onlineexamattempt_model extends CI_Model
         if (is_array($correct) && array_key_exists('value', $correct)) {
             $correct = $correct['value'];
         }
-        if (in_array($question_type, array('short_answer', 'fill_blank'), true)) {
-            $response = mb_strtolower(trim((string) $response));
+        if (in_array($question_type, array('short_answer', 'fill_blank', 'long_answer'), true)) {
+            $normalize = function ($text) use ($question_type) {
+                $text = (string) $text;
+                if ($question_type === 'long_answer') {
+                    $text = str_replace(array("\r\n", "\r"), "\n", $text);
+                }
+                return mb_strtolower(trim($text));
+            };
+            $response = $normalize($response);
             $accepted = is_array($correct) ? $correct : array($correct);
             foreach ($accepted as $answer) {
-                if ($response === mb_strtolower(trim((string) $answer))) {
+                if ($response === $normalize($answer)) {
                     return true;
                 }
             }

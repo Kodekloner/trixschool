@@ -1,3 +1,4 @@
+ <input type="hidden" name="structured_fields" value="1">
  <input type="hidden" name="recordid" value="<?php echo $recordid; ?>">
  <div class="row">
      <div class="form-group col-md-6">
@@ -30,7 +31,7 @@ foreach ($subjectlist as $subject_key => $subject_value) {
                       <div class="form-group col-md-6">
                         <label for="question_type"><?php echo $this->lang->line('question_type');?></label><small class="req"> *</small>
 
-                        <select class="form-control" name="question_type" id="question_type">
+                        <select class="form-control question-definition-type" name="question_type" id="question_type">
                       <option value=""><?php echo $this->lang->line('select'); ?></option>
                             <?php
 foreach ($question_type as $question_type_key => $question_type_value) {
@@ -86,11 +87,18 @@ foreach ($sectionList as $section_key => $section_value) {
 
                     <button class="btn btn-primary pull-right btn-xs" type="button" id="question" data-toggle="modal" data-location="question" data-target="#myimgModal"><i class="fa fa-plus"></i> <?php echo $this->lang->line('add_image'); ?></button>
 
-                        <textarea class="form-control ckeditor" id="question_textbox" name="question"><?php echo $question_result->question;?></textarea>
+                        <textarea class="form-control ckeditor" id="question_textbox" name="question"><?php echo html_escape($question_result->question); ?></textarea>
                         <span class="text text-danger question_error"></span>
                     </div>
                     
-     <div class="option_list" <?php echo ($question_result->question_type == "multichoice" || $question_result->question_type == "singlechoice"|| $question_result->question_type == "" )? "style='display: block;'":"" ?> >
+     <?php
+$legacy_question_type = empty($definition) ? $question_result->question_type : '';
+$this->load->view('admin/question/_definition_fields', array(
+    'bank_form' => true, 'definition' => $definition, 'legacy_question_type' => $legacy_question_type,
+));
+if ($legacy_question_type !== '') {
+?>
+<div class="option_list" <?php echo ($question_result->question_type == "multichoice" || $question_result->question_type == "singlechoice"|| $question_result->question_type == "" )? "style='display: block;'":"" ?> >
 
 
                     <?php
@@ -183,3 +191,4 @@ function findarray($array, $find){
 
 }
  ?>
+<?php } ?>

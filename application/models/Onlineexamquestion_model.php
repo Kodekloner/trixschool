@@ -16,8 +16,9 @@ class Onlineexamquestion_model extends CI_Model
     public function getByExamID($exam_id, $limit, $start, $where_search)
     {
         
-        $this->db->select('questions.*,subjects.name as subject_name, IFNULL(onlineexam_questions.id,0) as `onlineexam_question_id`,IFNULL(onlineexam_questions.marks,1.00) as `onlineexam_question_marks`,IFNULL(onlineexam_questions.neg_marks,"0.25") as `onlineexam_question_neg_marks`, onlineexam_questions.paper_id as onlineexam_paper_id, onlineexam_questions.paper_section_id as onlineexam_paper_section_id, IFNULL(onlineexam_questions.display_order,0) as onlineexam_question_display_order, IFNULL(onlineexam_questions.is_compulsory,0) as onlineexam_question_is_compulsory, onlineexam_questions.marking_scheme as onlineexam_question_marking_scheme')->from('questions');
+        $this->db->select('questions.*, qd.definition_json, onlineexam_questions.authoring_json AS assignment_definition_json, subjects.name as subject_name, IFNULL(onlineexam_questions.id,0) as `onlineexam_question_id`,IFNULL(onlineexam_questions.marks,1.00) as `onlineexam_question_marks`,IFNULL(onlineexam_questions.neg_marks,"0.25") as `onlineexam_question_neg_marks`, onlineexam_questions.paper_id as onlineexam_paper_id, onlineexam_questions.paper_section_id as onlineexam_paper_section_id, IFNULL(onlineexam_questions.display_order,0) as onlineexam_question_display_order, IFNULL(onlineexam_questions.is_compulsory,0) as onlineexam_question_is_compulsory, onlineexam_questions.marking_scheme as onlineexam_question_marking_scheme')->from('questions');
 
+        $this->db->join('onlineexam_question_definitions qd', 'qd.question_id = questions.id', 'left');
         $this->db->join('subjects', 'subjects.id = questions.subject_id');
         $this->db->join('onlineexam_questions', '(onlineexam_questions.question_id = questions.id AND onlineexam_questions.onlineexam_id=' . $this->db->escape($exam_id) . ')', 'LEFT');
         
@@ -35,7 +36,11 @@ class Onlineexamquestion_model extends CI_Model
                 $this->db->like('question', $where_search['keyword']);
             }
             if (isset($where_search['question_type']) && $where_search['question_type'] != "") {
-                $this->db->where('question_type', $where_search['question_type']);
+                if ($where_search['question_type'] === 'grouped_passage') {
+                    $this->db->where(question_definition_group_filter('qd.definition_json'), null, false);
+                } else {
+                    $this->db->where('questions.question_type', $where_search['question_type']);
+                }
             }
             if (!empty($where_search['allowed_question_types']) && is_array($where_search['allowed_question_types'])) {
                 $this->db->where_in('questions.question_type', $where_search['allowed_question_types']);
@@ -118,6 +123,7 @@ class Onlineexamquestion_model extends CI_Model
     {
         $this->db->select('questions.*,subjects.name as subject_name')->from('questions');
 
+        $this->db->join('onlineexam_question_definitions qd', 'qd.question_id = questions.id', 'left');
         $this->db->join('subjects', 'subjects.id = questions.subject_id');
         if (!empty($where_search)) {
             if (isset($where_search['subject']) && $where_search['subject'] != "") {
@@ -133,7 +139,11 @@ class Onlineexamquestion_model extends CI_Model
                 $this->db->like('question', $where_search['keyword']);
             }
             if (isset($where_search['question_type']) && $where_search['question_type'] != "") {
-                $this->db->where('question_type', $where_search['question_type']);
+                if ($where_search['question_type'] === 'grouped_passage') {
+                    $this->db->where(question_definition_group_filter('qd.definition_json'), null, false);
+                } else {
+                    $this->db->where('questions.question_type', $where_search['question_type']);
+                }
             }
             if (!empty($where_search['allowed_question_types']) && is_array($where_search['allowed_question_types'])) {
                 $this->db->where_in('questions.question_type', $where_search['allowed_question_types']);
