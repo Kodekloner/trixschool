@@ -28,6 +28,7 @@ class Onlineexamworkflow_model extends CI_Model
     {
         parent::__construct();
         $this->load->library('onlineexam_scoring');
+        $this->load->helper('question_definition');
     }
 
     public function getAssessment($onlineexam_id)
@@ -385,7 +386,7 @@ class Onlineexamworkflow_model extends CI_Model
                 'source_question_id' => (int) $question['question_id'],
                 'revision' => (int) $exam['revision'],
                 'question_type' => $is_native ? $authoring['question_type'] : $question['question_type'],
-                'question_text' => $question['question'],
+                'question_text' => $is_native && isset($authoring['question_text']) ? $authoring['question_text'] : $question['question'],
                 'options_json' => json_encode($options),
                 'correct_answer_json' => json_encode($correct),
                 'response_schema_json' => json_encode($response_schema),
@@ -945,11 +946,22 @@ class Onlineexamworkflow_model extends CI_Model
             $errors[] = 'CBT paper ' . $paper['title'] . ' must contain questions.';
             return;
         }
+        $passage_groups = array();
         foreach ($questions as $question) {
-            if ($paper['paper_type'] === 'objective' && $question['source_question_type'] === 'long_answer') {
+            $definition = question_definition_decode($question['authoring_json']);
+            $type = isset($definition['question_type']) ? $definition['question_type'] : $question['source_question_type'];
+            if ($paper['paper_type'] === 'objective' && $type === 'long_answer') {
                 $errors[] = 'Objective paper ' . $paper['title'] . ' cannot contain Theory questions.';
             }
-            $this->validateAuthoredQuestionDefinition($question, $paper, $errors);
+            $this->validateAuthoredQuestionDefinition($question, $definition, $paper, $errors);
+            if (isset($definition['passage']['group_key'], $definition['passage']['title'], $definition['passage']['text'])) {
+                $passage = $definition['passage'];
+                $key = $passage['group_key'];
+                if (isset($passage_groups[$key]) && !question_definition_passages_match($passage_groups[$key], $passage)) {
+                    $errors[] = 'Passage group ' . $key . ' uses different titles or text in ' . $paper['title'] . '.';
+                }
+                $passage_groups[$key] = $passage;
+            }
             if (!empty($question['paper_section_id'])) {
                 $valid = false;
                 foreach ($sections as $section) {
@@ -973,25 +985,24 @@ class Onlineexamworkflow_model extends CI_Model
         }
     }
 
-    protected function validateAuthoredQuestionDefinition(array $question, array $paper, array &$errors)
+    protected function validateAuthoredQuestionDefinition(array $question, array $definition, array $paper, array &$errors)
     {
-        if (trim((string) $question['source_question_text']) === '') {
+        $prompt = isset($definition['question_text']) ? $definition['question_text'] : $question['source_question_text'];
+        if (trim((string) $prompt) === '') {
             $errors[] = 'A question in ' . $paper['title'] . ' has no question text.';
         }
-        if (!in_array($question['source_question_type'], $this->localized_question_types, true)) {
-            $errors[] = 'A question in ' . $paper['title'] . ' has an unsupported response type.';
-            return;
-        }
-        if ($question['source_question_type'] === 'long_answer'
-            && trim((string) $question['marking_scheme']) === '') {
-            $errors[] = 'A Theory question in ' . $paper['title'] . ' has no marking scheme.';
-        }
         if (empty($question['authoring_json'])) {
+            if (!in_array($question['source_question_type'], $this->localized_question_types, true)) {
+                $errors[] = 'A question in ' . $paper['title'] . ' has an unsupported response type.';
+                return;
+            }
+            if ($question['source_question_type'] === 'long_answer' && trim((string) $question['marking_scheme']) === '') {
+                $errors[] = 'A Theory question in ' . $paper['title'] . ' has no marking scheme.';
+            }
             $this->validateLegacyQuestionBankAnswer($question, $paper, $errors);
             return;
         }
-        $definition = json_decode($question['authoring_json'], true);
-        if (!is_array($definition) || (int) (isset($definition['version']) ? $definition['version'] : 0) !== 1) {
+        if (!isset($definition['version']) || (int) $definition['version'] !== 1) {
             $errors[] = 'A structured question in ' . $paper['title'] . ' has an invalid authoring definition.';
             return;
         }
@@ -1038,9 +1049,16 @@ class Onlineexamworkflow_model extends CI_Model
                 }
             }
         }
-        if ($type === 'long_answer'
-            && trim((string) $question['marking_scheme']) === '') {
-            $errors[] = 'A Theory question in ' . $paper['title'] . ' has no marking scheme.';
+        if ($type === 'long_answer') {
+            $mode = isset($response_schema['marking_mode']) ? $response_schema['marking_mode'] : 'manual';
+            $validated_schema = $response_schema;
+            $validated_answers = null;
+            $marking_errors = question_definition_set_marking(
+                $validated_schema, $validated_answers, $mode, $correct, $question['marking_scheme']
+            );
+            foreach ($marking_errors as $error) {
+                $errors[] = 'A Long answer in ' . $paper['title'] . ' has invalid marking settings. ' . $error;
+            }
         }
         if (!empty($definition['passage'])) {
             $passage = $definition['passage'];

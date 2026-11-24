@@ -9,6 +9,7 @@ class Question extends Admin_Controller
     public function __construct()
     {
         parent::__construct();
+        $this->load->helper('question_definition');
         $this->load->model('academicaccess_model');
         $this->sch_setting_detail = $this->setting_model->getSetting();
 
@@ -28,7 +29,8 @@ class Question extends Admin_Controller
         $this->session->set_userdata('sub_menu', 'Online_Examinations/question');
         $question                    = $this->question_model->get($id);
         $data['question']            = $question;
-        $data['question_type']       = $this->config->item('question_type');
+        $data['definition']          = $this->question_model->getDefinition($id);
+        $data['question_type']       = question_definition_types();
         $data['question_true_false'] = $this->config->item('question_true_false');
         $questionOpt                 = $this->customlib->getQuesOption();
         $data['questionOpt']         = $questionOpt;
@@ -51,7 +53,7 @@ class Question extends Admin_Controller
         $data['subjectlist']    = $academic_choices['subjects'];
         $write_choices          = $this->question_model->getQuestionBankAcademicChoices(0, 0, null, 'content');
         $data['write_classlist'] = $write_choices['classes'];
-        $data['question_type']  = $this->config->item('question_type');
+        $data['question_type']  = question_definition_types();
         $data['current_session_id'] = (int) $this->setting_model->getCurrentSession();
         $data['current_session_name'] = $this->setting_model->getCurrentSessionName();
         $data['current_term'] = $this->currentTerm();
@@ -245,6 +247,18 @@ class Question extends Admin_Controller
                 show_404();
             }
         }
+        $requested_type = $this->input->post('question_type');
+        $presentation_type = is_string($requested_type) ? trim($requested_type) : '';
+        $shared_fields = (bool) $this->input->post('structured_fields');
+        $existing_definition = $existing_question ? $this->question_model->getDefinition($record_id) : array();
+        $legacy_edit = $existing_question && !$existing_definition
+            && $existing_question->question_type === $presentation_type
+            && isset($this->config->item('question_type')[$presentation_type]);
+        $structured = $shared_fields && !$legacy_edit;
+        if (!$structured && ($existing_definition || !isset($this->config->item('question_type')[$presentation_type]))) {
+            echo json_encode(array('status' => 0, 'error' => array(), 'message' => 'Select a supported question type.'));
+            return;
+        }
         $this->form_validation->set_rules('subject_id', $this->lang->line('subject'), 'trim|required|xss_clean');
         $this->form_validation->set_rules('question', $this->lang->line('question'), 'trim|required');
         $this->form_validation->set_rules('question_type', $this->lang->line('question_type'), 'trim|required|xss_clean');
@@ -254,16 +268,18 @@ class Question extends Admin_Controller
             : 'trim|required|integer|greater_than[0]';
         $this->form_validation->set_rules('section_id', $this->lang->line('section'), $section_rules);
         $this->form_validation->set_rules('term', 'Term', 'trim|required|in_list[1st,2nd,3rd]');
-        if ($this->input->post('question_type') == "singlechoice") {
-            $this->form_validation->set_rules('opt_a', $this->lang->line('option_A'), 'trim|required');
-            $this->form_validation->set_rules('opt_b', $this->lang->line('option_B'), 'trim|required');
-            $this->form_validation->set_rules('correct', $this->lang->line('answer'), 'trim|required');
-        } elseif ($this->input->post('question_type') == "true_false") {
-            $this->form_validation->set_rules('correct_true_false', $this->lang->line('answer'), 'trim|required|xss_clean');
-        } elseif ($this->input->post('question_type') == "multichoice") {
-            $this->form_validation->set_rules('opt_a', $this->lang->line('option_A'), 'trim|required');
-            $this->form_validation->set_rules('opt_b', $this->lang->line('option_B'), 'trim|required');
-            $this->form_validation->set_rules('ans[]', $this->lang->line('answer'), 'trim|required|xss_clean');
+        if (!$structured) {
+            if ($this->input->post('question_type') == "singlechoice") {
+                $this->form_validation->set_rules('opt_a', $this->lang->line('option_A'), 'trim|required');
+                $this->form_validation->set_rules('opt_b', $this->lang->line('option_B'), 'trim|required');
+                $this->form_validation->set_rules('correct', $this->lang->line('answer'), 'trim|required');
+            } elseif ($this->input->post('question_type') == "true_false") {
+                $this->form_validation->set_rules('correct_true_false', $this->lang->line('answer'), 'trim|required|xss_clean');
+            } elseif ($this->input->post('question_type') == "multichoice") {
+                $this->form_validation->set_rules('opt_a', $this->lang->line('option_A'), 'trim|required');
+                $this->form_validation->set_rules('opt_b', $this->lang->line('option_B'), 'trim|required');
+                $this->form_validation->set_rules('ans[]', $this->lang->line('answer'), 'trim|required|xss_clean');
+            }
         }
 
         if ($this->form_validation->run() == false) {
@@ -277,16 +293,18 @@ class Question extends Admin_Controller
                 'term'           => form_error('term'),
 
             );
-            if ($this->input->post('question_type') == "singlechoice") {
-                $msg['opt_a']   = form_error('opt_a');
-                $msg['opt_b']   = form_error('opt_b');
-                $msg['correct'] = form_error('correct');
-            } elseif ($this->input->post('question_type') == "true_false") {
-                $msg['correct_true_false'] = form_error('correct_true_false');
-            } elseif ($this->input->post('question_type') == "multichoice") {
-                $msg['opt_a'] = form_error('opt_a');
-                $msg['opt_b'] = form_error('opt_b');
-                $msg['ans']   = form_error('ans[]');
+            if (!$structured) {
+                if ($this->input->post('question_type') == "singlechoice") {
+                    $msg['opt_a']   = form_error('opt_a');
+                    $msg['opt_b']   = form_error('opt_b');
+                    $msg['correct'] = form_error('correct');
+                } elseif ($this->input->post('question_type') == "true_false") {
+                    $msg['correct_true_false'] = form_error('correct_true_false');
+                } elseif ($this->input->post('question_type') == "multichoice") {
+                    $msg['opt_a'] = form_error('opt_a');
+                    $msg['opt_b'] = form_error('opt_b');
+                    $msg['ans']   = form_error('ans[]');
+                }
             }
 
             $array = array('status' => 0, 'error' => $msg, 'message' => '');
@@ -326,7 +344,24 @@ class Question extends Admin_Controller
                 }
             }
 
-            if ($this->input->post('question_type') == "singlechoice") {
+            $definition_json = null;
+            if ($structured) {
+                $input = $this->input->post();
+                $input['authored_question_type'] = $presentation_type;
+                $parsed = question_definition_parse($input);
+                $definition = $parsed['definition'];
+                $insert_data['question'] = $this->security->xss_clean($insert_data['question']);
+                $definition['question_text'] = $insert_data['question'];
+                $definition_json = json_encode($definition, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if ($definition_json === false) {
+                    $parsed['errors'][] = 'The question text could not be encoded.';
+                }
+                if (!empty($parsed['errors'])) {
+                    echo json_encode(array('status' => 0, 'error' => array(), 'message' => implode(' ', array_unique($parsed['errors']))));
+                    return;
+                }
+                $insert_data = array_replace($insert_data, question_definition_legacy_columns($definition));
+            } elseif ($this->input->post('question_type') == "singlechoice") {
                 $insert_data['opt_a']   = $this->input->post('opt_a');
                 $insert_data['opt_b']   = $this->input->post('opt_b');
                 $insert_data['opt_c']   = $this->input->post('opt_c');
@@ -361,7 +396,7 @@ class Question extends Admin_Controller
                 $insert_data['id'] = $id;
             }
 
-            if ($this->question_model->add($insert_data) === false) {
+            if ($this->question_model->add($insert_data, $definition_json) === false) {
                 echo json_encode(array('status' => 0, 'error' => array(), 'message' => 'The question could not be saved. Please contact your administrator.'));
                 return;
             }
@@ -401,7 +436,7 @@ class Question extends Admin_Controller
         $data['classList']           = $academic_choices['classes'];
         $data['subjectlist']         = $academic_choices['subjects'];
         $data['question_true_false'] = $this->config->item('question_true_false');
-        $data['question_type']       = $this->config->item('question_type');
+        $data['question_type']       = question_definition_types();
         $questionOpt                 = $this->customlib->getQuesOption();
         $data['questionOpt']         = $questionOpt;
         $data['recordid']            = $this->input->post('recordid');
@@ -423,6 +458,7 @@ class Question extends Admin_Controller
         }
         $question_result             = $this->question_model->get($data['recordid']);
         $data['question_result']     = $question_result;
+        $data['definition']          = $this->question_model->getDefinition($data['recordid']);
         $academic_choices            = $this->question_model->getQuestionBankAcademicChoices(
             $question_result->class_id,
             $question_result->section_id,
@@ -433,7 +469,10 @@ class Question extends Admin_Controller
         $data['sectionList']         = $academic_choices['sections'];
         $data['subjectlist']         = $academic_choices['subjects'];
         $data['question_true_false'] = $this->config->item('question_true_false');
-        $data['question_type']       = $this->config->item('question_type');
+        $data['question_type']       = question_definition_types();
+        if (!$data['definition'] && $question_result->question_type === 'descriptive') {
+            $data['question_type']['descriptive'] = 'Descriptive (legacy)';
+        }
         $questionOpt                 = $this->customlib->getQuesOption();
         $data['questionOpt']         = $questionOpt;
         $page                        = $this->load->view('admin/question/_editform', $data, true);
@@ -511,12 +550,13 @@ class Question extends Admin_Controller
             'question_type' => trim((string) $this->input->get('question_type')),
             'keyword' => trim((string) $this->input->get('keyword')),
         ));
-        $types = $this->config->item('question_type');
+        $types = question_definition_types() + $this->config->item('question_type');
         foreach ($rows as &$row) {
             $row['question_label'] = trim(preg_replace('/\s+/', ' ', strip_tags((string) $row['question'])));
             $row['type_label'] = isset($types[$row['question_type']]) ? $types[$row['question_type']] : $row['question_type'];
             $row['section_name'] = (int) $row['section_id'] === 0 ? 'All arms (legacy)' : $row['section_name'];
-            unset($row['question']);
+            $row['passage_title'] = question_definition_passage_title(question_definition_decode($row['definition_json']));
+            unset($row['question'], $row['definition_json']);
         }
         unset($row);
         return $this->output->set_content_type('application/json')->set_output(json_encode(array(
@@ -699,7 +739,8 @@ class Question extends Admin_Controller
         if (!$this->rbac->hasPrivilege('question_bank', 'can_view')) {
             access_denied();
         }
-        $question_type      = $this->config->item('question_type');
+        $question_type      = question_definition_types();
+        $legacy_types       = $this->config->item('question_type');
         $filters = array(
             'term' => $this->validTermOrEmpty($this->input->post('term')),
             'class_id' => (int) $this->input->post('class_id') ?: null,
@@ -731,8 +772,11 @@ class Question extends Admin_Controller
                     ? '<span class="label label-default">All arms (legacy)</span>'
                     : html_escape($value->section_name);
                 $row[] = html_escape($value->name);
-                $row[] = ($value->question_type !== '' && isset($question_type[$value->question_type]))
-                    ? html_escape($question_type[$value->question_type]) : html_escape($value->question_type);
+                $passage_title = question_definition_passage_title(question_definition_decode($value->definition_json));
+                $type_label = isset($question_type[$value->question_type]) ? $question_type[$value->question_type]
+                    : (isset($legacy_types[$value->question_type]) ? $legacy_types[$value->question_type] : $value->question_type);
+                $row[] = ($passage_title !== '' ? '<span class="label label-info question-passage-tag">' . html_escape($passage_title) . '</span> ' : '')
+                    . html_escape($type_label);
                 $row[] = readmorelink($value->question,site_url('admin/question/read/'.$value->id));
                 $actions = array();
                 $actions[] = '<a target="_blank" href="' . site_url('admin/question/read/' . $value->id) . '" class="btn btn-default btn-xs" data-toggle="tooltip" title="' . html_escape($this->lang->line('view')) . '"><i class="fa fa-eye"></i></a>';

@@ -1,3 +1,4 @@
+ <input type="hidden" name="structured_fields" value="1">
  <input type="hidden" name="recordid" value="<?php echo $recordid; ?>">
  <div class="row">
      <div class="form-group col-md-6">
@@ -30,7 +31,7 @@ foreach ($subjectlist as $subject_key => $subject_value) {
                       <div class="form-group col-md-6">
                         <label for="question_type"><?php echo $this->lang->line('question_type'); ?></label><small class="req"> *</small>
 
-                        <select class="form-control" name="question_type" id="question_type">
+                        <select class="form-control question-definition-type" name="question_type" id="question_type">
                       <option value=""><?php echo $this->lang->line('select'); ?></option>
                             <?php
 foreach ($question_type as $question_type_key => $question_type_value) {
@@ -79,71 +80,4 @@ foreach ($classList as $class_key => $class_value) {
                         <textarea class="form-control ckeditor" id="question_textbox" name="question"></textarea>
                         <span class="text text-danger question_error"></span>
                     </div>
-                    <div class="option_list">
-                        
-                 
-                    <?php
-foreach ($questionOpt as $question_opt_key => $question_opt_value) {
-    ?>
-                        <div class="form-group">
-                            <label for="<?php echo $question_opt_key; ?>"><?php echo $this->lang->line('option_' . $question_opt_value); ?><?php if ($question_opt_value != 'E' && $question_opt_value != 'D' && $question_opt_value != 'C') {?><small class="req"> *</small><?php }?></label>
-
-   <button class="btn btn-primary pull-right btn-xs" type="button" data-location="<?php echo $question_opt_key; ?>" id="<?php echo $question_opt_key; ?>" data-toggle="modal" data-target="#myimgModal"><i class="fa fa-plus"></i> <?php echo $this->lang->line('add_image'); ?></button>
-
-                            <textarea class="form-control ckeditor" name="<?php echo $question_opt_key; ?>" id="<?php echo $question_opt_key . "_textbox"; ?>"></textarea>
-                            <span class="text text-danger <?php echo $question_opt_key; ?>_error"></span>
-                        </div>
-                        <?php
-}
-?>
-   </div>
-                    <div class="form-group ans">
-                        <label for="subject_id"><?php echo $this->lang->line('answer') ?></label><small class="req"> *</small>
-
-                        <select class="form-control" name="correct">
-                            <option value=""><?php echo $this->lang->line('select'); ?></option>
-                            <?php
-foreach ($questionOpt as $question_opt_key => $question_opt_value) {
-    ?>
-                                <option value="<?php echo $question_opt_key; ?>"><?php echo $question_opt_value; ?></option>
-                                <?php
-}
-?>
-                        </select>
-                        <span class="text text-danger correct_error"></span>
-                    </div>
-                      <div class="form-group ans_true_false">
-                        <label for="subject_id"><?php echo $this->lang->line('answer') ?></label><small class="req"> *</small>
-
-                        <select class="form-control" name="correct_true_false">
-                    <option value=""><?php echo $this->lang->line('select'); ?></option>
-                            <?php
-foreach ($question_true_false as $question_true_false_key => $question_true_false_value) {
-    ?>
-                                <option value="<?php echo $question_true_false_key; ?>"><?php echo $question_true_false_value; ?></option>
-                                <?php
-}
-?>
-                        </select>
-                        <span class="text text-danger correct_true_false_error"></span>
-                    </div>
-
-
-  <div class="form-group ans_checkbox">
-                        <label for="subject_id"><?php echo $this->lang->line('answer') ?></label><small class="req"> *</small>
-
-                        <div>
-                                                   <?php
-foreach ($questionOpt as $question_opt_key => $question_opt_value) {
-    ?>
-     <label class="checkbox-inline">
-      <input type="checkbox" name="ans[]" value="<?php echo $question_opt_key; ?>"><?php echo $question_opt_value; ?>
-    </label>
-                                <?php
-}
-?>
-                          
-    
-                        </div>
-                        <span class="text text-danger ans_error"></span>
-                    </div>
+                    <?php $this->load->view('admin/question/_definition_fields', array('bank_form' => true)); ?>

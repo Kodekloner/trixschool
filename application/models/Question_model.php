@@ -16,7 +16,7 @@ class Question_model extends MY_model
         $this->sch_setting_detail = $this->setting_model->getSetting();
         $this->current_session = (int) $this->setting_model->getCurrentSession();
     }
-    public function add($data)
+    public function add($data, $definition_json = null)
     {
         if (!empty($data['class_id']) && !empty($data['section_id'])
             && empty($data['class_section_id'])) {
@@ -26,8 +26,15 @@ class Question_model extends MY_model
         $this->db->trans_strict(false); # See Note 01. If you wish can remove as well
         //=======================Code Start===========================
         if (isset($data['id'])) {
+            if ($definition_json !== null) {
+                // Keep the prompt paired with the answer definition in older draft assignments.
+                $this->pinDraftQuestionText((int) $data['id']);
+            }
             $this->db->where('id', $data['id']);
             $this->db->update('questions', $data);
+            if ($definition_json !== null) {
+                $this->saveDefinition((int) $data['id'], $definition_json, (int) $data['staff_id']);
+            }
             $message   = UPDATE_RECORD_CONSTANT . " On  questions id " . $data['id'];
             $action    = "Update";
             $record_id = $data['id'];
@@ -48,6 +55,9 @@ class Question_model extends MY_model
         } else {
             $this->db->insert('questions', $data);
             $id        = $this->db->insert_id();
+            if ($definition_json !== null && $id > 0) {
+                $this->saveDefinition((int) $id, $definition_json, (int) $data['staff_id']);
+            }
             if ($this->db->field_exists('context_root_id', 'questions')
                 && empty($data['context_root_id'])) {
                 $this->db->where('id', $id)->update('questions', array('context_root_id' => $id));
@@ -70,6 +80,55 @@ class Question_model extends MY_model
                 //return $return_value;
             }
             return $id;
+        }
+    }
+
+    public function getDefinition($question_id)
+    {
+        $row = $this->db->select('definition_json')
+            ->where('question_id', (int) $question_id)->get('onlineexam_question_definitions')->row();
+        return $row ? question_definition_decode($row->definition_json) : array();
+    }
+
+    private function saveDefinition($question_id, $json, $staff_id)
+    {
+        $existing = $this->db->select('definition_version')
+            ->where('question_id', $question_id)->get('onlineexam_question_definitions')->row();
+        $now = date('Y-m-d H:i:s');
+        $data = array('definition_json' => $json, 'updated_at' => $now);
+        if ($existing) {
+            $data['definition_version'] = (int) $existing->definition_version + 1;
+            $this->db->where('question_id', $question_id)->update('onlineexam_question_definitions', $data);
+        } else {
+            $this->db->insert('onlineexam_question_definitions', $data + array(
+                'question_id' => $question_id, 'definition_version' => 1,
+                'created_by' => $staff_id, 'created_at' => $now,
+            ));
+        }
+    }
+
+    private function pinDraftQuestionText($question_id)
+    {
+        $source = $this->db->query(
+            'SELECT question FROM questions WHERE id = ' . $this->db->escape($question_id) . ' FOR UPDATE'
+        )->row();
+        if (!$source) {
+            return;
+        }
+        $assignments = $this->db->select('aq.id, aq.authoring_json')->from('onlineexam_questions aq')
+            ->join('onlineexam e', 'e.id = aq.onlineexam_id')
+            ->where('aq.question_id', $question_id)->where('e.lifecycle_status', 'draft')
+            ->where('aq.authoring_json IS NOT NULL', null, false)->get()->result();
+        foreach ($assignments as $assignment) {
+            $definition = question_definition_decode($assignment->authoring_json);
+            if ($definition && !isset($definition['question_text'])) {
+                $definition['question_text'] = $source->question;
+                $json = json_encode($definition, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if ($json !== false) {
+                    $this->db->where('id', (int) $assignment->id)
+                        ->update('onlineexam_questions', array('authoring_json' => $json));
+                }
+            }
         }
     }
 
@@ -120,9 +179,16 @@ class Question_model extends MY_model
             false,
             false
         );
-        foreach (array('term', 'class_id', 'section_id', 'subject_id', 'question_type') as $field) {
+        foreach (array('term', 'class_id', 'section_id', 'subject_id') as $field) {
             if (isset($filters[$field]) && $filters[$field] !== '' && $filters[$field] !== null) {
                 $this->datatables->where('questions.' . $field, $filters[$field]);
+            }
+        }
+        if (!empty($filters['question_type'])) {
+            if ($filters['question_type'] === 'grouped_passage') {
+                $this->datatables->where(question_definition_group_filter('qd.definition_json'), null, false, false);
+            } else {
+                $this->datatables->where('questions.question_type', $filters['question_type']);
             }
         }
         if (!empty($filters['keyword'])) {
@@ -135,7 +201,8 @@ class Question_model extends MY_model
                 false
             );
         }
-        $this->datatables->select('questions.*,subjects.name,classes.class as `class_name`,sections.section as `section_name`');
+        $this->datatables->select('questions.*,subjects.name,classes.class as `class_name`,sections.section as `section_name`,qd.definition_json');
+        $this->datatables->join('onlineexam_question_definitions qd', 'qd.question_id = questions.id', 'left');
         $this->datatables->join('subjects', 'subjects.id = questions.subject_id');
         $this->datatables->join('classes', 'classes.id = questions.class_id', 'left');
         $this->datatables->join('sections', 'sections.id = questions.section_id', 'left');
@@ -465,16 +532,24 @@ class Question_model extends MY_model
         }
         $this->db->select('questions.id, questions.term, questions.question, questions.question_type,'
             . ' questions.class_id, questions.section_id, questions.subject_id,'
-            . ' classes.class AS class_name, sections.section AS section_name, subjects.name AS subject_name')
+            . ' classes.class AS class_name, sections.section AS section_name, subjects.name AS subject_name, qd.definition_json')
             ->from('questions')
             ->join('classes', 'classes.id=questions.class_id', 'left')
             ->join('sections', 'sections.id=questions.section_id', 'left')
+            ->join('onlineexam_question_definitions qd', 'qd.question_id = questions.id', 'left')
             ->join('subjects', 'subjects.id=questions.subject_id', 'left')
             ->where('questions.session_id', $session_id)
             ->where($this->academicaccess_model->questionVisibilitySql('questions', $session_id), null, false);
-        foreach (array('term', 'class_id', 'section_id', 'subject_id', 'question_type') as $field) {
+        foreach (array('term', 'class_id', 'section_id', 'subject_id') as $field) {
             if (!empty($filters[$field])) {
                 $this->db->where('questions.' . $field, $filters[$field]);
+            }
+        }
+        if (!empty($filters['question_type'])) {
+            if ($filters['question_type'] === 'grouped_passage') {
+                $this->db->where(question_definition_group_filter('qd.definition_json'), null, false);
+            } else {
+                $this->db->where('questions.question_type', $filters['question_type']);
             }
         }
         if (!empty($filters['keyword'])) {

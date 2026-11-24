@@ -69,8 +69,9 @@ $admin_controller = compact_ui_source('application/controllers/admin/Onlineexam.
 compact_ui_assert(strpos($admin_controller, "'exam'           => 'Terminal Examination (Exam)'") !== false, 'Terminal Examination must be listed among the assessment purposes.');
 compact_ui_assert(strpos($admin_controller, "'british'        => 'British Assessment'") !== false, 'British Assessment must be listed among the assessment purposes.');
 compact_ui_assert(
-    strpos($admin_controller, "'native_question_types' => \$this->localizedQuestionTypes()") !== false,
-    'Grouped passages must remain available in structured assessment authoring.'
+    strpos($admin_controller, 'question_definition_types()') !== false
+    && strpos(compact_ui_source('application/helpers/question_definition_helper.php'), "'grouped_passage' => 'Grouped passage question'") !== false,
+    'The builder must use the shared catalog, including Grouped passages.'
 );
 
 $admin_styles = compact_ui_source('application/views/admin/onlineexam/_assessment_styles.php');

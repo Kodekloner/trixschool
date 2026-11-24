@@ -10,6 +10,7 @@ class Onlineexam extends Admin_Controller
     public function __construct()
     {
         parent::__construct();
+        $this->load->helper('question_definition');
         $this->config->load('app-config');
         $this->sch_setting_detail = $this->setting_model->getSetting();
         $this->load->library('mailsmsconf');
@@ -492,8 +493,7 @@ class Onlineexam extends Admin_Controller
         $data = array(
             'exam'             => $exam,
             'papers'           => $this->onlineexam_model->getWorkflowPapers($exam->id),
-            'question_type'    => array_diff_key($this->localizedQuestionTypes(), array('grouped_passage' => true)),
-            'native_question_types' => $this->localizedQuestionTypes(),
+            'question_type'    => question_definition_types(),
             'authored_questions' => $this->onlineexam_model->getWorkflowAuthoredQuestions($exam->id),
             'compact_supported' => $compact_supported,
             'editable'         => !empty($capabilities['can_manage_content']) && $revision_editable,
@@ -772,19 +772,84 @@ class Onlineexam extends Admin_Controller
             echo json_encode(array('status' => 0, 'message' => 'This question belongs to a class arm that is not selected for the assessment.'));
             return;
         }
-        if (!in_array(strtolower((string) $question->question_type), $this->workflowResponseTypes(), true)) {
+        $current = $this->onlineexam_model->getWorkflowQuestionAssignment($onlineexam_id, $question_id);
+        $bank = $this->question_model->getDefinition($question_id);
+        $definition = !empty($current['authoring_json']) ? question_definition_decode($current['authoring_json']) : $bank;
+        $question_type = isset($definition['question_type']) ? $definition['question_type'] : strtolower((string) $question->question_type);
+        if (!in_array($question_type, $this->workflowResponseTypes(), true)) {
             echo json_encode(array('status' => 0, 'message' => 'This question uses a response type that is no longer supported by the CBT workflow.'));
             return;
         }
-        if ($paper['paper_type'] === 'objective' && strtolower((string) $question->question_type) === 'long_answer') {
+        if ($paper['paper_type'] === 'objective' && $question_type === 'long_answer') {
             echo json_encode(array('status' => 0, 'message' => 'Theory/long-answer questions must be assigned to a Theory paper.'));
             return;
         }
-        $marking_scheme = $this->security->xss_clean($this->input->post('marking_scheme'));
-        if (strtolower((string) $question->question_type) === 'long_answer'
-            && trim(strip_tags((string) $marking_scheme)) === '') {
-            echo json_encode(array('status' => 0, 'message' => 'Theory/long-answer questions require a marking scheme.'));
+
+        $marking_scheme = trim(strip_tags((string) $this->security->xss_clean($this->input->post('marking_scheme'))));
+        if ($question_type === 'long_answer') {
+            $selected_mode = $this->input->post('marking_override');
+            if ($selected_mode === null) {
+                $selected_mode = isset($definition['marking_override']) ? $definition['marking_override'] : 'bank';
+            }
+            if (!in_array($selected_mode, array('bank', 'manual', 'automatic'), true)) {
+                echo json_encode(array('status' => 0, 'message' => 'Select a valid Long answer marking mode.'));
+                return;
+            }
+            if (!$definition) {
+                $definition = array('version' => 1, 'presentation_type' => 'long_answer',
+                    'question_type' => 'long_answer', 'options' => array(), 'passage' => null,
+                    'response_schema' => array('version' => 1, 'input' => 'long_answer'), 'correct_answer' => null);
+            }
+            $answers = $this->input->post('long_accepted_answers');
+            $mode = $selected_mode;
+            if ($selected_mode === 'bank') {
+                // Older authored Long answers have a rubric only on the assignment.
+                $settings = isset($bank['question_type']) && $bank['question_type'] === 'long_answer' ? $bank : array();
+                $mode = question_definition_marking_mode(isset($settings['response_schema']) ? $settings['response_schema'] : array());
+                $answers = isset($settings['correct_answer']) ? $settings['correct_answer'] : null;
+                if (isset($settings['marking_scheme']) && $mode === 'manual') {
+                    $marking_scheme = $settings['marking_scheme'];
+                }
+            } elseif ($answers === null && isset($definition['marking_override']) && $selected_mode === $definition['marking_override']) {
+                $answers = $definition['correct_answer'];
+            }
+            $errors = question_definition_set_marking(
+                $definition['response_schema'], $definition['correct_answer'], $mode, $answers, $marking_scheme
+            );
+            if ($errors) {
+                echo json_encode(array('status' => 0, 'message' => implode(' ', $errors)));
+                return;
+            }
+            $definition['marking_override'] = $selected_mode;
+            if ($mode === 'automatic') {
+                $marking_scheme = '';
+            }
+        }
+        if (mb_strlen($marking_scheme) > 30000) {
+            echo json_encode(array('status' => 0, 'message' => 'The marking scheme is too long.'));
             return;
+        }
+        if (!empty($definition['passage'])) {
+            $passage = $definition['passage'];
+            $other = $this->onlineexam_model->getWorkflowPassageDefinition(
+                $onlineexam_id, $passage['group_key'], $current ? (int) $current['id'] : null, $paper_id
+            );
+            if ($other && !question_definition_passages_match($other, $passage)) {
+                echo json_encode(array('status' => 0, 'message' => 'Passage group ' . $passage['group_key'] . ' already uses a different title or text.'));
+                return;
+            }
+        }
+        $authoring_json = null;
+        if ($definition) {
+            if (!isset($definition['question_text'])) {
+                $definition['question_text'] = $question->question;
+            }
+            $definition['marking_scheme'] = $marking_scheme;
+            $authoring_json = json_encode($definition, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($authoring_json === false) {
+                echo json_encode(array('status' => 0, 'message' => 'The question definition could not be encoded.'));
+                return;
+            }
         }
         if ($paper_section_id > 0) {
             $section = $this->onlineexam_model->getWorkflowPaperSection($paper_section_id);
@@ -810,9 +875,13 @@ class Onlineexam extends Admin_Controller
             'display_order'     => max(0, (int) $this->input->post('display_order')),
             'is_compulsory'     => $this->input->post('is_compulsory') === null ? 1 : ($this->input->post('is_compulsory') ? 1 : 0),
             'marking_scheme'    => $marking_scheme,
+            'authoring_json'   => $authoring_json,
         ));
         if ($id) {
-            $this->onlineexam_model->auditWorkflow($onlineexam_id, $this->customlib->getStaffID(), 'assign_question', 'onlineexam_questions', $id, null, array('question_id' => $question_id, 'paper_id' => $paper_id, 'paper_section_id' => $paper_section_id));
+            $this->onlineexam_model->auditWorkflow($onlineexam_id, $this->customlib->getStaffID(), 'assign_question', 'onlineexam_questions', $id, null, array(
+                'question_id' => $question_id, 'paper_id' => $paper_id, 'paper_section_id' => $paper_section_id,
+                'marking_mode' => $question_type === 'long_answer' ? $mode : null,
+            ));
         }
         $response = array('status' => $id ? 1 : 0, 'id' => $id, 'message' => $id ? 'Question assigned to paper.' : 'Question could not be assigned.');
         if ($id) {
@@ -859,51 +928,23 @@ class Onlineexam extends Admin_Controller
             }
         }
 
-        $authoring_type = strtolower(trim((string) $this->input->post('authored_question_type')));
         $this->retainBuilderInput('author');
-        $allowed_types = array_keys($this->localizedQuestionTypes());
-        $errors = array();
-        if (!in_array($authoring_type, $allowed_types, true)) {
-            $errors[] = 'Select a supported question type.';
-        }
-
-        $question_type = $authoring_type;
-        $passage = null;
-        if ($authoring_type === 'grouped_passage') {
-            $question_type = strtolower(trim((string) $this->input->post('passage_response_type')));
-            $passage_response_types = array('singlechoice', 'multichoice', 'true_false', 'short_answer', 'numeric', 'long_answer');
-            if (!in_array($question_type, $passage_response_types, true)) {
-                $errors[] = 'Select a valid response type for the passage question.';
-            }
-            $group_key = strtolower(trim((string) $this->input->post('passage_group_key')));
-            $passage_title = trim(strip_tags((string) $this->input->post('passage_title')));
-            $passage_text = $this->workflowSanitizeAuthoredText($this->input->post('passage_text'));
-            if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/', $group_key)) {
-                $errors[] = 'Passage group must contain only letters, numbers, hyphens, or underscores and be no longer than 64 characters.';
-            }
-            if ($passage_title === '' || trim(strip_tags($passage_text)) === '') {
-                $errors[] = 'A grouped passage needs both a title and passage text.';
-            }
-            $passage = array(
-                'group_key' => $group_key,
-                'title' => mb_substr($passage_title, 0, 191),
-                'text' => $passage_text,
-            );
-            if ($group_key !== '') {
-                $existing_passage = $this->onlineexam_model->getWorkflowPassageDefinition($onlineexam_id, $group_key, $editing_assignment_id ?: null);
-                if ($existing_passage && (
-                    trim((string) $existing_passage['title']) !== $passage['title']
-                    || trim((string) $existing_passage['text']) !== trim((string) $passage['text'])
-                )) {
-                    $errors[] = 'This passage group already exists with different text. Reuse the same title and text or choose another group key.';
-                }
+        $parsed = question_definition_parse($this->input->post());
+        $authoring = $parsed['definition'];
+        $errors = $parsed['errors'];
+        $question_type = $authoring['question_type'];
+        $passage = $authoring['passage'];
+        if ($passage && $passage['group_key'] !== '') {
+            $existing_passage = $this->onlineexam_model->getWorkflowPassageDefinition($onlineexam_id, $passage['group_key'], $editing_assignment_id ?: null, $paper_id);
+            if ($existing_passage && !question_definition_passages_match($existing_passage, $passage)) {
+                $errors[] = 'Passage group ' . $passage['group_key'] . ' already uses a different title or text.';
             }
         }
         if ($paper['paper_type'] === 'objective' && $question_type === 'long_answer') {
             $errors[] = 'Theory/long-answer questions must be authored in a Theory paper.';
         }
 
-        $question_text = $this->workflowSanitizeAuthoredText($this->input->post('question_text'));
+        $question_text = question_definition_sanitize($this->input->post('question_text'));
         if (trim(strip_tags($question_text)) === '') {
             $errors[] = 'Question text is required.';
         }
@@ -920,153 +961,20 @@ class Onlineexam extends Admin_Controller
             $errors[] = 'Negative marks must be between zero and the question mark.';
         }
 
-        $options = array();
-        $correct = null;
-        $schema = array('version' => 1, 'input' => $question_type);
-        $option_types = array('singlechoice', 'multichoice');
-        if (in_array($question_type, $option_types, true)) {
-            $option_lines = $this->workflowAuthoredLines($this->input->post('answer_options'), 20, false);
-            if (count($option_lines) < 2) {
-                $errors[] = 'Choice questions require at least two options, one option per line.';
-            }
-            $seen_options = array();
-            foreach ($option_lines as $index => $label) {
-                $normalized_label = mb_strtolower($label);
-                if (isset($seen_options[$normalized_label])) {
-                    $errors[] = 'Choice option labels must be unique.';
-                    break;
-                }
-                $seen_options[$normalized_label] = true;
-                $options['opt_' . ($index + 1)] = mb_substr($label, 0, 1000);
-            }
-            $correct_tokens = preg_split('/[\s,]+/', trim((string) $this->input->post('correct_choice')), -1, PREG_SPLIT_NO_EMPTY);
-            $correct_choices = array();
-            foreach ($correct_tokens as $token) {
-                $choice_index = $this->workflowChoiceIndex($token);
-                if ($choice_index < 1 || $choice_index > count($option_lines)) {
-                    $errors[] = 'Correct choices must refer to an existing option number.';
-                    continue;
-                }
-                $correct_choices[] = 'opt_' . $choice_index;
-            }
-            $correct_choices = array_values(array_unique($correct_choices));
-            if ($question_type === 'singlechoice') {
-                if (count($correct_choices) !== 1) {
-                    $errors[] = 'Single-choice questions require exactly one correct option.';
-                }
-                $correct = isset($correct_choices[0]) ? $correct_choices[0] : null;
-                $schema['selection_limit'] = 1;
-            } else {
-                if (empty($correct_choices)) {
-                    $errors[] = 'Multiple-choice questions require at least one correct option.';
-                }
-                $correct = $correct_choices;
-                $schema['selection_limit'] = count($correct_choices);
-            }
-        } elseif ($question_type === 'true_false') {
-            $correct = strtolower(trim((string) $this->input->post('true_false_answer')));
-            if (!in_array($correct, array('true', 'false'), true)) {
-                $errors[] = 'Choose True or False as the correct answer.';
-            }
-            $options = array('true' => 'True', 'false' => 'False');
-        } elseif ($question_type === 'short_answer') {
-            $correct = $this->workflowAuthoredLines($this->input->post('accepted_answers'), 30);
-            if (empty($correct)) {
-                $errors[] = 'Provide at least one accepted short answer.';
-            }
-            $schema['case_sensitive'] = false;
-            $schema['accepted_answer_count'] = count($correct);
-        } elseif ($question_type === 'numeric') {
-            $numeric_value = trim((string) $this->input->post('numeric_answer'));
-            $numeric_tolerance = trim((string) $this->input->post('numeric_tolerance'));
-            if (!is_numeric($numeric_value)) {
-                $errors[] = 'The numeric answer must be a number.';
-            }
-            if ($numeric_tolerance === '' || !is_numeric($numeric_tolerance) || (float) $numeric_tolerance < 0) {
-                $errors[] = 'Numeric tolerance must be zero or a positive number.';
-            }
-            $correct = array('value' => (float) $numeric_value, 'tolerance' => max(0, (float) $numeric_tolerance));
-            $schema['tolerance'] = $correct['tolerance'];
-        } elseif ($question_type === 'matching') {
-            $matching_lines = $this->workflowAuthoredLines($this->input->post('matching_pairs'), 40, false);
-            $left = array();
-            $right = array();
-            $left_lookup = array();
-            $right_lookup = array();
-            $correct = array();
-            foreach ($matching_lines as $line_number => $line) {
-                $parts = preg_split('/\s*(?:=>|->|\|)\s*/u', $line, 2);
-                if (count($parts) !== 2 || trim($parts[0]) === '' || trim($parts[1]) === '') {
-                    $errors[] = 'Matching pair ' . ($line_number + 1) . ' must use “Left => Right”.';
-                    continue;
-                }
-                $left_label = mb_substr(trim(strip_tags($parts[0])), 0, 1000);
-                $right_label = mb_substr(trim(strip_tags($parts[1])), 0, 1000);
-                $left_key = mb_strtolower($left_label);
-                if (isset($left_lookup[$left_key])) {
-                    $errors[] = 'Each left-hand matching item must be unique.';
-                    continue;
-                }
-                $left_lookup[$left_key] = true;
-                $left_id = 'left_' . (count($left) + 1);
-                $right_key = mb_strtolower($right_label);
-                if (!isset($right_lookup[$right_key])) {
-                    $right_id = 'right_' . (count($right) + 1);
-                    $right_lookup[$right_key] = $right_id;
-                    $right[] = array('id' => $right_id, 'label' => $right_label);
-                }
-                $left[] = array('id' => $left_id, 'label' => $left_label);
-                $correct[$left_id] = $right_lookup[$right_key];
-            }
-            if (count($left) < 2) {
-                $errors[] = 'Matching questions require at least two valid pairs.';
-            }
-            $options = array('matching_left' => $left, 'matching_right' => $right);
-            $schema['pair_count'] = count($left);
-        } elseif ($question_type === 'ordering') {
-            $items = $this->workflowAuthoredLines($this->input->post('ordering_items'), 40);
-            if (count($items) < 2) {
-                $errors[] = 'Ordering questions require at least two items in the correct order.';
-            }
-            $options['dynamic'] = array();
-            $correct = array();
-            foreach ($items as $index => $item) {
-                $item_id = 'item_' . ($index + 1);
-                $options['dynamic'][] = array('id' => $item_id, 'option' => mb_substr($item, 0, 1000));
-                $correct[] = $item_id;
-            }
-            $schema['item_count'] = count($items);
-        } else {
-            $manual_types = array('long_answer');
-            if (!in_array($question_type, $manual_types, true)) {
-                $errors[] = 'The selected response type is not supported.';
-            }
-            $schema['manual_marking'] = true;
-        }
-
-        $marking_scheme = trim(strip_tags((string) $this->input->post('marking_scheme')));
-        if (!empty($schema['manual_marking']) && $marking_scheme === '') {
-            $errors[] = 'Manual questions require a marking scheme or rubric.';
-        }
-        if (mb_strlen($marking_scheme) > 30000) {
-            $errors[] = 'The marking scheme is too long.';
-        }
-
         if (!empty($errors)) {
             $this->session->set_flashdata('msg', '<div class="alert alert-danger">' . implode('<br>', array_map('html_escape', array_values(array_unique($errors)))) . '</div>');
             redirect('admin/onlineexam/builder/' . $onlineexam_id . '#author-question');
             return;
         }
 
-        $authoring = array(
-            'version' => 1,
-            'presentation_type' => $authoring_type,
-            'question_type' => $question_type,
-            'options' => $options,
-            'correct_answer' => $correct,
-            'response_schema' => $schema,
-            'passage' => $passage,
-        );
+        $authoring['question_text'] = $question_text;
+        $marking_scheme = $authoring['marking_scheme'];
+        $previous_definition = $editing_question ? question_definition_decode($editing_question['authoring_json']) : array();
+        $edit_long_answer = $question_type === 'long_answer'
+            && isset($previous_definition['question_type']) && $previous_definition['question_type'] === 'long_answer';
+        if ($edit_long_answer) {
+            $authoring['marking_override'] = question_definition_marking_mode($authoring['response_schema']);
+        }
         $authoring_json = json_encode($authoring, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($authoring_json === false) {
             $this->session->set_flashdata('msg', '<div class="alert alert-danger">The question contains text that could not be encoded safely.</div>');
@@ -1080,41 +988,36 @@ class Onlineexam extends Admin_Controller
             ->where('section_id', $source_section_id)
             ->limit(1)
             ->get('class_sections')->row_array();
-        $legacy_options = array_values($options);
-        if (!in_array($question_type, $option_types, true)) {
-            $legacy_options = array();
-        }
-        $source = array(
+        $source = question_definition_legacy_columns($authoring) + array(
             'staff_id' => (int) $this->customlib->getStaffID(),
             'session_id' => (int) $exam->session_id,
             'term' => strtolower((string) $exam->term),
             'subject_id' => (int) $exam->subject_id,
-            'question_type' => $question_type,
             'class_id' => (int) $exam->class_id,
             'section_id' => $source_section_id,
             'class_section_id' => !empty($class_section) ? (int) $class_section['id'] : null,
             'question' => $question_text,
-            'opt_a' => isset($legacy_options[0]) ? $legacy_options[0] : '',
-            'opt_b' => isset($legacy_options[1]) ? $legacy_options[1] : '',
-            'opt_c' => isset($legacy_options[2]) ? $legacy_options[2] : '',
-            'opt_d' => isset($legacy_options[3]) ? $legacy_options[3] : '',
-            'opt_e' => isset($legacy_options[4]) ? $legacy_options[4] : '',
-            'correct' => is_array($correct) ? json_encode($correct) : (string) $correct,
         );
         $assignment = array(
             'onlineexam_id' => $onlineexam_id,
             'paper_id' => $paper_id,
             'paper_section_id' => $paper_section_id ?: null,
             'marks' => round($marks, 2),
-            'neg_marks' => $exam->is_neg_marking && $paper['paper_type'] === 'objective' && !empty($correct) ? round($negative_marks, 2) : 0,
+            'neg_marks' => $exam->is_neg_marking && $paper['paper_type'] === 'objective' && !empty($authoring['correct_answer']) ? round($negative_marks, 2) : 0,
             'display_order' => max(0, (int) $this->input->post('display_order')),
             'is_compulsory' => $this->input->post('is_compulsory') === null ? 1 : ($this->input->post('is_compulsory') ? 1 : 0),
             'marking_scheme' => $marking_scheme,
             'authoring_json' => $authoring_json,
         );
-        $saved = $editing_assignment_id > 0
-            ? $this->onlineexam_model->reviseWorkflowAuthoredQuestion($editing_assignment_id, $onlineexam_id, $source, $assignment)
-            : $this->onlineexam_model->createWorkflowAuthoredQuestion($source, $assignment);
+        if ($edit_long_answer) {
+            $question_id = (int) $editing_question['question_id'];
+            $assignment_id = $this->onlineexam_model->assignWorkflowQuestion($assignment + array('question_id' => $question_id));
+            $saved = $assignment_id ? array('question_id' => $question_id, 'assignment_id' => $assignment_id) : false;
+        } else {
+            $saved = $editing_assignment_id > 0
+                ? $this->onlineexam_model->reviseWorkflowAuthoredQuestion($editing_assignment_id, $onlineexam_id, $source, $assignment)
+                : $this->onlineexam_model->createWorkflowAuthoredQuestion($source, $assignment);
+        }
         if (!$saved) {
             $this->session->set_flashdata('msg', '<div class="alert alert-danger">The structured question could not be saved.</div>');
             redirect('admin/onlineexam/builder/' . $onlineexam_id . '#author-question');
@@ -1556,7 +1459,7 @@ class Onlineexam extends Admin_Controller
             return true;
         }
 
-        $questions = $this->db->select('oq.paper_id, q.question_type')
+        $questions = $this->db->select('oq.paper_id, oq.authoring_json, q.question_type')
             ->from('onlineexam_questions oq')
             ->join('questions q', 'q.id = oq.question_id', 'left')
             ->where('oq.onlineexam_id', $onlineexam_id)
@@ -1564,7 +1467,8 @@ class Onlineexam extends Admin_Controller
             ->get()
             ->result_array();
         foreach ($questions as $question) {
-            $question_type = isset($question['question_type']) ? (string) $question['question_type'] : '';
+            $definition = question_definition_decode($question['authoring_json']);
+            $question_type = isset($definition['question_type']) ? $definition['question_type'] : (string) $question['question_type'];
             if (!in_array($question_type, $this->workflowResponseTypes(), true)
                 || ($paper_types[(int) $question['paper_id']] === 'objective' && $question_type === 'long_answer')) {
                 return false;
@@ -1658,70 +1562,9 @@ class Onlineexam extends Admin_Controller
         }
     }
 
-    /** Question types available only in the localized assessment builder. */
-    private function localizedQuestionTypes()
-    {
-        return array(
-            'singlechoice'    => 'MCQ / Single choice',
-            'multichoice'     => 'Multiple choice',
-            'true_false'      => 'True / False',
-            'short_answer'    => 'Short answer',
-            'numeric'         => 'Numeric (with tolerance)',
-            'matching'        => 'Matching',
-            'ordering'        => 'Ordering',
-            'grouped_passage' => 'Grouped passage question',
-            'long_answer'     => 'Theory / Long answer',
-        );
-    }
-
     private function workflowResponseTypes()
     {
-        return array(
-            'singlechoice', 'multichoice', 'true_false', 'short_answer',
-            'numeric', 'matching', 'ordering', 'long_answer'
-        );
-    }
-
-    private function workflowSanitizeAuthoredText($value)
-    {
-        $value = $this->security->xss_clean((string) $value);
-        return trim(strip_tags($value, '<p><br><strong><b><em><i><u><ol><ul><li><sub><sup>'));
-    }
-
-    private function workflowAuthoredLines($value, $limit, $unique = true)
-    {
-        $lines = preg_split('/\r\n|\r|\n/', (string) $value);
-        $result = array();
-        $seen = array();
-        foreach ($lines as $line) {
-            $line = trim(strip_tags($this->security->xss_clean($line)));
-            if ($line === '') {
-                continue;
-            }
-            $line = mb_substr($line, 0, 2000);
-            $key = mb_strtolower($line);
-            if ($unique && isset($seen[$key])) {
-                continue;
-            }
-            $seen[$key] = true;
-            $result[] = $line;
-            if (count($result) >= (int) $limit) {
-                break;
-            }
-        }
-        return $result;
-    }
-
-    private function workflowChoiceIndex($token)
-    {
-        $token = strtolower(trim((string) $token));
-        if (preg_match('/^opt_(\d+)$/', $token, $match) || preg_match('/^(\d+)$/', $token, $match)) {
-            return (int) $match[1];
-        }
-        if (preg_match('/^[a-z]$/', $token)) {
-            return ord($token) - ord('a') + 1;
-        }
-        return 0;
+        return array_keys(array_diff_key(question_definition_types(), array('grouped_passage' => true)));
     }
 
     private function workflowTeacherHasAssignment($class_id, $section_ids, $subject_id, $session_id)
@@ -2872,7 +2715,7 @@ class Onlineexam extends Admin_Controller
         $class_id           = (int) $this->input->post('class_id');
         $section_id         = (int) $this->input->post('section_id');
         $allowed_question_types = $this->workflowResponseTypes();
-        if ($question_type !== '' && !in_array($question_type, $allowed_question_types, true)) {
+        if ($question_type !== '' && !isset(question_definition_types()[$question_type])) {
             return $this->output->set_status_header(422)->set_content_type('application/json')->set_output(json_encode(array(
                 'status' => 0,
                 'message' => 'The selected question type is not supported by compact CBT.',
@@ -2921,7 +2764,7 @@ class Onlineexam extends Admin_Controller
                     && $workflow_exam->lifecycle_status === 'draft'
                     && !$this->onlineexam_model->hasWorkflowAttemptsForRevision($workflow_exam->id, $workflow_exam->revision);
             }
-            $data['question_type']   = $workflow_exam ? array_diff_key($this->localizedQuestionTypes(), array('grouped_passage' => true)) : $this->config->item('question_type');
+            $data['question_type']   = $workflow_exam ? question_definition_types() : $this->config->item('question_type');
             $questionList            = $this->onlineexamquestion_model->getByExamID($exam_id, $per_page, $start, $where_search);
 
             $dt_data = array();

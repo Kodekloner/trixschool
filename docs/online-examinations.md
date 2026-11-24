@@ -407,13 +407,15 @@ Yes, an objective Question Bank item includes its answer key. The reusable `ques
 - Single Choice stores the correct option key, for example `opt_b`.
 - Multiple Choice stores the complete set of correct option keys as JSON, for example `["opt_a","opt_c"]`.
 - True/False stores `true` or `false`.
-- A legacy Descriptive item has no automatic answer key and is not accepted as a current Theory question; create a structured Long answer in the builder instead.
+- Create a Theory / Long answer in either authoring form for a current Theory question. Historical Descriptive items remain readable.
 
 Questions originally created through Path A also keep their richer reusable definition in `onlineexam_question_definitions`. Consequently, selecting those items later through Path B restores accepted short answers, numeric value/tolerance, matching pairs, ordering, grouped-passage data, or the Long-answer marking scheme as applicable.
 
 When Path B assigns the bank item, the draft still points to that reusable source. **Freeze and publish** then copies its question text, options, correct answer, type, marks, negative mark, section, and marking information into the immutable revision snapshot. Publication is blocked if a traditional objective bank item has missing choices or an invalid answer key. During an active attempt, the candidate question query returns only the answerable question/options and deliberately omits the correct-answer field. On submission, the server compares the saved response with the frozen answer key. Editing the Question Bank source later therefore cannot change the correct answer for an assessment already taken or published.
 
 The correct answer may be shown later only through the separate released-feedback view. Keeping feedback on **Held** hides both the result and expected-answer review; this does not affect the official report-card publication setting.
+
+For Long answers, the builder can use the Question Bank marking settings or apply an Automatic or Manual override to one draft assignment. The effective setting and key or rubric are frozen when the assessment is published.
 
 Marks are not stored on the reusable Question Bank item. They belong to its assignment in the paper, which is why Path B asks for marks when the question is selected.
 
@@ -428,8 +430,8 @@ Marks are not stored on the reusable Question Bank item. They belong to its assi
 | **Numeric with tolerance** | Enter an expected numeric value and a non-negative tolerance. | Accepted when `absolute(candidate value − expected value) <= tolerance`. |
 | **Matching** | Enter one `Left => Right` pair per line. | Candidate matches every left item to a right item. The complete map must be correct; there is no partial mark. |
 | **Ordering** | Enter items in their correct order. | Candidate places/selects each unique item in position. The whole order must match; there is no partial mark. |
-| **Grouped passage** | Enter a group key, passage title, passage text, and a supported child response type for each child question. | The passage is displayed once with its related questions together. Each child is marked according to its own response type. |
-| **Long answer** | Enter the question and mandatory marking scheme. | Candidate types a response; an authorized teacher marks it manually. Only a Theory/Essay paper may contain it. |
+| **Grouped passage** | Enter a group key, passage title, passage text, and a supported child response type for each child question. | The passage is displayed once with its related questions together. Each child is marked according to its own response type. Both Question Banks show the passage title beside the response type and offer a Grouped passage question filter. |
+| **Long answer** | Choose Manual with a rubric or Automatic with one or more complete accepted answers. | The candidate types a response. Automatic mode awards full marks for an accepted answer and zero otherwise. Manual mode sends answered questions to authorized teachers. Both modes use a Theory / Essay paper. |
 
 #### Numeric with tolerance example
 
@@ -441,7 +443,7 @@ Grouped passage is a presentation wrapper, not a separate marking method. Create
 
 ### Marking scheme and rubric
 
-A **marking scheme** is frozen teacher guidance explaining what earns the available marks. It is mandatory for long answers and optional for objective questions. Students cannot see it while taking the assessment.
+A **marking scheme** is frozen teacher guidance explaining what earns the available marks. It is mandatory for manually marked Long answers and optional for objective questions. Students cannot see it while taking the assessment.
 
 On the Answer and Outcome Review page the marker records:
 
@@ -452,7 +454,7 @@ On the Answer and Outcome Review page the marker records:
 
 The rubric JSON is a structured note for audit and explanation; it does not calculate the mark. The numeric mark entered by the marker is authoritative and must remain within the question maximum. Each save creates marking history. A Draft mark keeps the attempt awaiting marking; only finalized required marks can complete it.
 
-Unanswered long-answer questions receive zero and do not require a manual mark. Automatically marked answers cannot be changed through the Theory marking form.
+Unanswered Long answers receive zero. The Theory marking form accepts marks for answered manual questions. An automatic Long answer uses complete accepted answers and ignores letter case, surrounding spaces, and line-ending differences.
 
 ## 11. The standalone, session-based Question Bank
 
@@ -474,10 +476,8 @@ the interface or database.
 New questions and CSV imports require one valid term and one exact arm. They
 are stamped with the global session on the server; a crafted client-supplied
 session is ignored. Class, arm, and subject choices cascade within the user's
-current academic assignment. The normal Question Bank keeps its simpler
-legacy authoring types. Use the builder's structured form for numeric
-tolerance, matching, ordering, grouped passages, and the current Long-answer
-definition.
+current academic assignment. The Question Bank and builder share the same
+question types and answer fields. CSV import retains its existing columns.
 
 ### Actions and protection
 
@@ -528,7 +528,7 @@ target-create permission are both checked again on the server.
 | Other role, including Principal | No automatic row access | Requires relevant RBAC and an applicable academic assignment |
 
 A legacy “Descriptive” item is not accepted as a current Theory response;
-create a structured Long answer in a Theory/Essay paper instead.
+create a structured Long answer from either authoring form and assign it to a Theory / Essay paper.
 
 ## 12. Step 4 — prepare the candidate roster
 
@@ -570,7 +570,7 @@ Publication is blocked until the server confirms all of the following:
 - selectable question marks equal to the paper maximum;
 - valid section answer counts;
 - no long answer in an Objective paper;
-- a marking scheme for every long answer; and
+- a marking scheme for every manual Long answer and accepted answers for every automatic Long answer; and
 - a valid British outcome method, or complete Holiday/Kindergarten mapping, where applicable.
 
 Publishing creates an immutable revision snapshot containing:
@@ -662,7 +662,7 @@ A timed-out Objective paper can therefore post the mark from the answers safely 
 
 ### Automatic marking
 
-Single choice, multiple choice, true/false, short answer, numeric, matching, and ordering are automatically marked from the frozen correct-answer definition.
+Single choice, multiple choice, true/false, short answer, numeric, matching, ordering, and Long answers configured for Automatic marking are scored from the frozen correct-answer definition.
 
 Unanswered questions score zero. If negative marking is disabled, a wrong answer scores zero. If it is enabled, only an attempted wrong objective answer receives that question's configured deduction. The final assessment score is never allowed below zero.
 
@@ -672,7 +672,7 @@ In Review, click an **Awaiting marking** cell and then **Mark answers**.
 
 The Answer and Outcome Review page shows candidate details, attempt and revision, frozen question, candidate response, marking scheme, allowed maximum, current mark/status, remark, rubric JSON, and version history.
 
-For each answered long question:
+For each answered manual Long answer:
 
 1. Enter the mark.
 2. Add an optional remark/rubric.
@@ -848,7 +848,7 @@ It is not a shortcut for altering a legitimately completed online score.
 | Student lost network temporarily | Same In-progress attempt with browser retry queue | Reconnect and Resume. Do not create another assessment. |
 | Student changed device or browser | Server-saved answers resume; unsent local-only queue remains on the original browser | Resume on the original device if possible. Staff may reschedule if the deadline passes incomplete. |
 | Student submitted Objective work | Completed and automatically posted, unless conflict/error | Check Review only if Result needs attention appears. |
-| Student submitted a long answer | Awaiting marking | Mark every answered long response and finalize. |
+| Student submitted a manual Long answer | Awaiting marking | Mark every answered manual response and finalize. |
 | British assessment uses teacher selection | Completed or Awaiting marking, with British outcome not yet selected | Open Answer and Outcome Review, select Emerging/Expected/Exceeding, and finalize any Theory review. A completed Objective attempt posts as soon as the outcome is saved. |
 | British assessment uses thresholds | Completed percentage and frozen threshold profile | The system selects and posts Emerging/Expected/Exceeding automatically; inspect Result needs attention only if synchronization is held. |
 | Student completed an authorized paper sitting outside CBT | Recoverable Missed/Incomplete record | Use Record score from a supervised paper exam with a reason. |
@@ -987,7 +987,7 @@ Create one assessment per subject for the same session, term, class arm, assessm
 
 ### Mixed objective and essay assessment
 
-Create one Theory/Essay paper. Add the auto-marked questions and structured Long answer questions to that paper. Objective parts are marked automatically; the final score waits for the answered long responses to be finalized.
+Create one Theory/Essay paper. Add the auto-marked questions and structured Long answer questions to that paper. Automatic parts are marked on submission. The final score waits for answered manual Long responses to be finalized.
 
 ### Answer any N examination
 
