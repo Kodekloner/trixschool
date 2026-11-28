@@ -1,32 +1,26 @@
 <?php
 include('../database/config.php');
+require_once __DIR__ . '/../helper/standard_score_helper.php';
 
-$ID = $_POST['ID'];
-$ca1 = $_POST['ca1'];
-$ca2 = $_POST['ca2'];
-$ca3 = $_POST['ca3'];
-$ca4 = $_POST['ca4'];
-$ca5 = $_POST['ca5'];
-$ca6 = $_POST['ca6'];
-$ca7 = $_POST['ca7'];
-$ca8 = $_POST['ca8'];
-$ca9 = $_POST['ca9'];
-$ca10 = $_POST['ca10'];
-$exam = $_POST['exam'];
-$term = $_POST['term'];
-$session = $_POST['session'];
-
-$total = $ca1 + $ca2 + $ca3 + $ca4 + $ca5 + $ca6 + $ca7 + $ca8 + $ca9 + $ca10 + $exam;
-
-$sqlGetStudentVitals = "SELECT * FROM `score` WHERE ID='$ID'";
-$queryGetStudentVitals = mysqli_query($link, $sqlGetStudentVitals);
-$rowGetStudentVitals = mysqli_fetch_assoc($queryGetStudentVitals);
-$countGetStudentVitals = mysqli_num_rows($queryGetStudentVitals);
-
-$sqlUpdateScore = "UPDATE `score` SET `Exam` = '$exam', `CA1` = '$ca1', `CA2` = '$ca2', `CA3` = '$ca3', `CA4` = '$ca4', `CA5` = '$ca5', `CA6` = '$ca6', `CA7` = '$ca7', `CA8` = '$ca8', `CA9` = '$ca9', `CA10` = '$ca10' WHERE `ID` = '$ID' AND Term = '$term' AND Session = '$session'";
-$queryUpdateScore = mysqli_query($link, $sqlUpdateScore);
-if (!$queryUpdateScore) {
-    echo "MySQL ERROR: " . mysqli_error($link);
-    echo "<br>SQL: " . $sqlUpdateScore;
+header('Content-Type: application/json; charset=utf-8');
+$id = (int) ($_POST['ID'] ?? 0);
+$session = (int) ($_POST['session'] ?? 0);
+$term = $_POST['term'] ?? '';
+$component = $_POST['component'] ?? '';
+$value = $_POST['value'] ?? null;
+if ($id <= 0 || $session <= 0 || !in_array($term, array('1st', '2nd', '3rd'), true) || !is_string($value)) {
+    http_response_code(422);
+    echo json_encode(array('message' => 'Select a valid student and score field.'));
     exit;
+}
+
+try {
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $result = Standard_score::saveComponent($link, $id, $session, $term, $component, trim($value));
+    http_response_code($result['status']);
+    echo json_encode($result);
+} catch (Throwable $error) {
+    error_log('Compute Result could not save a score: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(array('message' => 'Could not save the score. Please retry.'));
 }

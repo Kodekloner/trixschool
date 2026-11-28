@@ -4126,3 +4126,18 @@ WHERE (required.`object_type` = 'column' AND column_object.`COLUMN_NAME` IS NULL
    OR (required.`object_type` = 'table' AND table_object.`TABLE_NAME` IS NULL);
 
 SELECT 'OK: migration 144 biometric directory synchronization is installed.' AS migration_status;
+
+-- ----------------------------------------------------------------------------
+-- Migration 146: distinguish unentered Compute Result components from grades.
+-- Existing values and ambiguous zeroes retain their current status.
+-- ----------------------------------------------------------------------------
+SET @score_unentered_column_sql = IF(
+    EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'score')
+    AND NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'score' AND COLUMN_NAME = 'unentered_components'),
+    'ALTER TABLE `score` ADD COLUMN `unentered_components` SMALLINT UNSIGNED NULL DEFAULT NULL',
+    'SELECT 1'
+);
+PREPARE score_unentered_column_stmt FROM @score_unentered_column_sql;
+EXECUTE score_unentered_column_stmt;
+DEALLOCATE PREPARE score_unentered_column_stmt;

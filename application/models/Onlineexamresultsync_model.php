@@ -2,14 +2,14 @@
 
 defined('BASEPATH') OR exit('No direct script access allowed');
 
+require_once __DIR__ . '/../../helper/standard_score_helper.php';
+
 /**
  * Transactional, idempotent adapters from completed online attempts into the
  * existing academic result tables. Report-card publication remains separate.
  */
 class Onlineexamresultsync_model extends CI_Model
 {
-    protected $standard_components = array('ca1', 'ca2', 'ca3', 'ca4', 'ca5', 'ca6', 'ca7', 'ca8', 'ca9', 'ca10', 'exam');
-
     public function __construct()
     {
         parent::__construct();
@@ -155,7 +155,8 @@ class Onlineexamresultsync_model extends CI_Model
     protected function syncStandardComponent(array $context)
     {
         $component = strtolower(trim($context['target_component']));
-        if (!in_array($component, $this->standard_components, true)) {
+        $component_bit = Standard_score::componentBit($component);
+        if ($component_bit === 0) {
             throw new InvalidArgumentException('The standard result component must be ca1 through ca10 or exam.');
         }
         $maximum = (float) $context['target_max_score'];
@@ -185,6 +186,7 @@ class Onlineexamresultsync_model extends CI_Model
                 && (string) $row['Term'] === (string) $context['term'];
             if (!$matches_context
                 || !array_key_exists($component, $row)
+                || Standard_score::isUnentered($row, $component)
                 || !$this->sameValue($row[$component], $posted['applied_value'])) {
                 return $this->conflict(
                     (int) $posted['id'],
@@ -213,24 +215,35 @@ class Onlineexamresultsync_model extends CI_Model
                 'Term' => $context['term'],
                 $component => $score,
             );
+            $tracks_unentered = $this->db->field_exists('unentered_components', 'score');
+            if ($tracks_unentered) {
+                $insert['unentered_components'] = Standard_score::ALL_UNENTERED & ~$component_bit;
+            }
             $this->db->insert('score', $insert);
             $record_id = (int) $this->db->insert_id();
-            $this->finishLedger($ledger['id'], 'score', $record_id, $component, '0', (string) $score);
+            $this->finishLedger($ledger['id'], 'score', $record_id, $component, '0', (string) $score,
+                $tracks_unentered ? array('unentered_component' => true) : null);
             return array('success' => true, 'status' => 'posted', 'record_id' => $record_id, 'value' => $score, 'idempotent' => false);
         }
 
         $row = $rows[0];
         $current = (float) $row[$component];
+        $unentered = Standard_score::isUnentered($row, $component);
         $ownership = $this->latestOwnedSync($context, 'score', $row['ID'], $component);
-        if (empty($ownership) && !$this->authorizedOverrideMatches($ledger, $current)) {
+        if (empty($ownership) && !$unentered && !$this->authorizedOverrideMatches($ledger, $current)) {
             return $this->conflict($ledger['id'], 'score', $row['ID'], $component, 'The destination already contains a manually-entered or unrelated score.', $current);
         }
-        if (!empty($ownership) && !$this->sameValue($current, $ownership['applied_value'])) {
+        if (!empty($ownership) && ($unentered || !$this->sameValue($current, $ownership['applied_value']))) {
             return $this->conflict($ledger['id'], 'score', $row['ID'], $component, 'The previously synchronized score was changed outside this assessment.', $current);
         }
 
-        $this->db->where('ID', (int) $row['ID'])->update('score', array($component => $score));
-        $this->finishLedger($ledger['id'], 'score', $row['ID'], $component, (string) $current, (string) $score);
+        $update = array($component => $score);
+        if (isset($row['unentered_components'])) {
+            $update['unentered_components'] = (int) $row['unentered_components'] & ~$component_bit;
+        }
+        $this->db->where('ID', (int) $row['ID'])->update('score', $update);
+        $this->finishLedger($ledger['id'], 'score', $row['ID'], $component, (string) $current, (string) $score,
+            $unentered ? array('unentered_component' => true) : null);
         return array('success' => true, 'status' => 'posted', 'record_id' => (int) $row['ID'], 'value' => $score, 'idempotent' => false);
     }
 
@@ -708,9 +721,10 @@ class Onlineexamresultsync_model extends CI_Model
             $current = null;
             $row = array();
             $provenance_matches = true;
-            if ($table === 'score' && in_array($field, $this->standard_components, true)) {
+            if ($table === 'score' && Standard_score::componentBit($field) !== 0) {
                 $row = $this->db->query('SELECT * FROM `score` WHERE `ID` = ' . $this->db->escape($record_id) . ' FOR UPDATE')->row_array();
                 $current = isset($row[$field]) ? $row[$field] : null;
+                $provenance_matches = !empty($row) && !Standard_score::isUnentered($row, $field);
             } elseif ($table === 'britishresult' && $field === 'Remark') {
                 $row = $this->db->query('SELECT * FROM `britishresult` WHERE `ID` = ' . $this->db->escape($record_id) . ' FOR UPDATE')->row_array();
                 $current = isset($row['Remark']) ? $row['Remark'] : null;
@@ -740,7 +754,12 @@ class Onlineexamresultsync_model extends CI_Model
 
             $original = $first['previous_value'];
             if ($table === 'score') {
-                $this->db->where('ID', $record_id)->update('score', array($field => $original === null ? 0 : (float) $original));
+                $update = array($field => $original === null ? 0 : (float) $original);
+                $metadata = !empty($first['previous_metadata_json']) ? json_decode($first['previous_metadata_json'], true) : null;
+                if (!empty($metadata['unentered_component']) && isset($row['unentered_components'])) {
+                    $update['unentered_components'] = (int) $row['unentered_components'] | Standard_score::componentBit($field);
+                }
+                $this->db->where('ID', $record_id)->update('score', $update);
             } elseif ($table === 'britishresult') {
                 $this->db->where('ID', $record_id)->update('britishresult', array('Remark' => $original));
             } elseif ($table === 'kindergarten_result' && $original === null) {
@@ -1129,15 +1148,15 @@ class Onlineexamresultsync_model extends CI_Model
     /** Serialize adapters that share a logical legacy result destination. */
     protected function lockResultTarget(array $context, $descriptor)
     {
-        $target_descriptor = implode('|', array(
-            (int) $context['student_id'],
-            (int) $context['exam_class_id'],
-            (int) $context['student_section_id'],
-            (int) $context['subject_id'],
-            (int) $context['exam_session_id'],
+        $target_descriptor = Standard_score::targetDescriptor(
+            $context['student_id'],
+            $context['exam_class_id'],
+            $context['student_section_id'],
+            $context['subject_id'],
+            $context['exam_session_id'],
             $context['term'],
-            $descriptor,
-        ));
+            $descriptor
+        );
         $target_hash = hash('sha256', $target_descriptor);
         $now = date('Y-m-d H:i:s');
         $this->db->query(

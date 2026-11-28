@@ -596,8 +596,15 @@
 
         $(document).on('click', '.edit_tr', function() {
 
-            //get the unique ID of the row
-            var ID = $(this).attr('id');
+            var row = $(this);
+            var ID = row.attr('id');
+            var unentered = row.attr('data-unentered');
+            if (unentered) {
+                $.each(unentered.split(','), function(_, component) {
+                    $('#' + component + '_input_' + ID).val('').prop('defaultValue', '');
+                });
+                row.removeAttr('data-unentered');
+            }
 
             //Hide all the label
             $("#ca1_" + ID).hide();
@@ -627,77 +634,50 @@
         });
 
 
-        $(document).on('change', '.edit_tr', function() {
-            var ID = $(this).attr('id');
-            var ca1 = parseFloat($("#ca1_input_" + ID).val());
-            var ca2 = parseFloat($("#ca2_input_" + ID).val());
-            var ca3 = parseFloat($("#ca3_input_" + ID).val());
-            var ca4 = parseFloat($("#ca4_input_" + ID).val());
-            var ca5 = parseFloat($("#ca5_input_" + ID).val());
-            var ca6 = parseFloat($("#ca6_input_" + ID).val());
-            var ca7 = parseFloat($("#ca7_input_" + ID).val());
-            var ca8 = parseFloat($("#ca8_input_" + ID).val());
-            var ca9 = parseFloat($("#ca9_input_" + ID).val());
-            var ca10 = parseFloat($("#ca10_input_" + ID).val());
-            var exam = parseFloat($("#exam_input_" + ID).val());
-
-            ca1 = isNaN(ca1) ? 0 : ca1;
-            ca2 = isNaN(ca2) ? 0 : ca2;
-            ca3 = isNaN(ca3) ? 0 : ca3;
-            ca4 = isNaN(ca4) ? 0 : ca4;
-            ca5 = isNaN(ca5) ? 0 : ca5;
-            ca6 = isNaN(ca6) ? 0 : ca6;
-            ca7 = isNaN(ca7) ? 0 : ca7;
-            ca8 = isNaN(ca8) ? 0 : ca8;
-            ca9 = isNaN(ca9) ? 0 : ca9;
-            ca10 = isNaN(ca10) ? 0 : ca10;
-            exam = isNaN(exam) ? 0 : exam;
-
-            var studname = $("#studname_" + ID).val();
-
-            var term = $("#term").val();
-
-            var session = $("#session").val();
-
-            var totall = (ca1 + ca2 + ca3 + ca4 + ca5 + ca6 + ca7 + ca8 + ca9 + ca10 + exam);
-            //            alert(totall)
-            var dataString = 'ID=' + ID + '&ca1=' + ca1 + '&ca2=' + ca2 + '&ca3=' + ca3 + '&ca4=' + ca4 + '&ca5=' + ca5 + '&ca6=' + ca6 + '&ca7=' + ca7 + '&ca8=' + ca8 + '&ca9=' + ca9 + '&ca10=' + ca10 + '&exam=' + exam + '&term=' + term + '&session=' + session;
-            //$("#ca1_"+ID).html('>>>'); // Loading image
-
-            // alert(dataString);
-            if (totall > 100) {
-                $('#displaysmg').html('<div class="alert alert-warning" role="alert">Sorry but the total score for ' + studname + ' is greater than 100.</div>');
-            } else {
-                $('#displaysmg').html('<div class="alert alert-primary" role="alert"> To input scores kindly click on the CA or Exam That you would like to input the score and input the score.</div>');
-
-                $.ajax({
-                    type: "POST",
-                    url: "../../../phpscript/updateStudentScoreLiveTable.php",
-                    data: dataString,
-                    cache: false,
-                    success: function(result) {
-                        //alert(result)
-                        $("#ca1_" + ID).html(ca1);
-                        $("#ca2_" + ID).html(ca2);
-                        $("#ca3_" + ID).html(ca3);
-                        $("#ca4_" + ID).html(ca4);
-                        $("#ca5_" + ID).html(ca5);
-                        $("#ca6_" + ID).html(ca6);
-                        $("#ca7_" + ID).html(ca7);
-                        $("#ca8_" + ID).html(ca8);
-                        $("#ca9_" + ID).html(ca9);
-                        $("#ca10_" + ID).html(ca10);
-                        $("#exam_" + ID).html(exam);
-
-                        var total = ca1 + ca2 + ca3 + ca4 + ca5 + ca6 + ca7 + ca8 + ca9 + ca10 + exam;
-
-                        $("#total_" + ID).html(total);
-
-                    }
-                });
-
+        $(document).on('change', '.edit_tr .editbox', function() {
+            var field = /^(ca(?:[1-9]|10)|exam)_input_(\d+)$/.exec(this.id);
+            if (!field) {
+                return;
             }
+            var row = $(this).closest('.edit_tr');
+            var input = this;
+            row.find('.editbox').prop('disabled', true);
 
+            $.ajax({
+                type: 'POST',
+                url: '../../../phpscript/updateStudentScoreLiveTable.php',
+                dataType: 'json',
+                data: {
+                    ID: field[2],
+                    component: field[1],
+                    value: input.value,
+                    term: $('#term').val(),
+                    session: $('#session').val()
+                },
+                success: function(result) {
+                    $.each(result.scores, function(component, score) {
+                        var value = score === null ? '' : score;
+                        var scoreInput = $('#' + component + '_input_' + field[2]);
+                        scoreInput.val(value).prop('defaultValue', value);
+                        $('#' + component + '_' + field[2]).text(score === null ? '0' : score);
+                    });
+                    $('#total_' + field[2]).text(result.total);
+                    $('#displaysmg').empty();
+                },
+                error: function(xhr) {
+                    input.value = input.defaultValue;
+                    var message = xhr.responseJSON && xhr.responseJSON.message
+                        ? xhr.responseJSON.message : 'Could not save the score. Please retry.';
+                    $('#displaysmg').empty().append($('<div>', {
+                        class: 'alert alert-warning',
+                        role: 'alert',
+                        text: message
+                    }));
+                },
+                complete: function() {
+                    row.find('.editbox').prop('disabled', false);
+                }
+            });
         });
 
         // Edit input box click action
