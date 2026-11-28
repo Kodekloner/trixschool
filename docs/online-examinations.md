@@ -720,7 +720,7 @@ For CA or Midterm, the final value is written to the selected `ca1` through `ca1
 
 If no matching row exists, the adapter may create the correctly scoped row. If multiple matching score rows exist, synchronization stops as a conflict.
 
-Any existing value—including an ambiguous zero—is treated conservatively when the online assessment does not own it. It is not silently overwritten.
+Compute Result marks untouched components when it creates a row. A completed CBT can fill an untouched component while preserving grades in the other components. A manually entered zero remains a grade. Zeroes saved before migration 146 have unknown provenance and remain subject to conflict review.
 
 ### Holiday destination
 
@@ -741,7 +741,7 @@ If no row exists, one is created. A single blank placeholder can be used. Multip
 If the destination already contains an unrelated manual value, Review displays **Result needs attention**. The school can:
 
 - inspect the existing result in its normal result-entry screen;
-- correct or clear the incorrect external value and choose **Retry result update**; or
+- clear the verified empty component in Compute Result and choose **Retry result update** for a held standard score; or
 - for a standard numeric or Holiday conflict, use **Use online score instead**, enter a reason, and confirm the replacement.
 
 The replacement is allowed only if the destination still equals the value observed when the conflict was recorded. If another person changes it again, the conflict must be reviewed again.
@@ -1023,14 +1023,15 @@ Configure the Kindergarten assessment, subject, concepts, and labels first. Crea
 
 ## 26. Database deployment
 
-The current application migration version is **139**. The Online Examination workflow is delivered across:
+The Online Examination workflow includes these migrations.
 
 - migration 128 — Nigerian-localised assessment records, snapshots, attempts, marking, adapters, audit, and synchronization foundation;
 - migration 135 — compact CBT and Holiday posting alignment;
 - migration 136 — permanent removal of Question Bank Level/difficulty;
 - migration 137 — candidate-paper Review, rescheduling, supervised recovery score, and completed-assessment archive support; and
 - migration 138 — one paper alignment and unique subject/component academic slots per class arm; and
-- migration 139 — Question Bank session/term ownership, legacy multi-context copies, exact-arm indexing, and baseline RBAC grants protected by assignment scope.
+- migration 139 — Question Bank session/term ownership, legacy multi-context copies, exact-arm indexing, and baseline RBAC grants protected by assignment scope; and
+- migration 146 — tracks unentered CA and Exam components in Compute Result. Apply its SQL block through phpMyAdmin in the school database.
 
 The phpMyAdmin-compatible all-school bundle includes these migrations:
 

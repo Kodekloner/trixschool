@@ -1,5 +1,6 @@
 <?php
 include('../database/config.php');
+require_once __DIR__ . '/../helper/standard_score_helper.php';
 
 $classsection = $_POST['classsection'];
 
@@ -73,11 +74,12 @@ if ($countGetclass_sections > 0) {
 
         //$sqlGetstudent_session = "SELECT * FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND SubjectID = '$subjects' AND Term = '$term' AND Session = '$session'";
         // $sqlGetstudent_session = "SELECT *, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID = students.id WHERE `Session` = '$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND SubjectID = '$subjects' AND Term = '$term' AND students.is_active = 'yes' ORDER BY full_name ASC";
+        $unentered_column = Standard_score::hasUnenteredComponents($link) ? 'score.unentered_components' : 'NULL';
         $sqlGetstudent_session = "
             SELECT ss.student_id, students.lastname, students.middlename, students.firstname, students.admission_no,
                 CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name,
                 score.ID as scoreID, score.exam, score.ca1, score.ca2, score.ca3, score.ca4, score.ca5, score.ca6,
-                score.ca7, score.ca8, score.ca9, score.ca10
+                score.ca7, score.ca8, score.ca9, score.ca10, $unentered_column AS unentered_components
             FROM student_session ss
             INNER JOIN students ON ss.student_id = students.id
             LEFT JOIN score ON score.StudentID = students.id
@@ -99,7 +101,13 @@ if ($countGetclass_sections > 0) {
 
         if ($countGetstudent_session > 0) {
             do {
-                echo '<tr id="' . $rowGetstudent_session["scoreID"] . '" class="edit_tr">
+                $unentered = array();
+                foreach (Standard_score::COMPONENTS as $component) {
+                    if (Standard_score::isUnentered($rowGetstudent_session, $component)) {
+                        $unentered[] = $component;
+                    }
+                }
+                echo '<tr id="' . $rowGetstudent_session["scoreID"] . '" class="edit_tr" data-unentered="' . implode(',', $unentered) . '">
                         <td>' . $cnt++ . '</td>
                         <td>' . $rowGetstudent_session['lastname'] . ' ' . $rowGetstudent_session['middlename'] . ' ' . $rowGetstudent_session['firstname'] . '</td>
                         <td>' . $rowGetstudent_session['admission_no'] . '</td>';

@@ -71,6 +71,9 @@ $GLOBALS['review_services']['dbforge'] = new CI_DB_mysqli_forge($db);
 $migration = file_get_contents(APPPATH . 'migrations/128_localize_online_examination.php');
 preg_match_all('/CREATE TABLE `([^`]+)` \((.*?)\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4/s', $migration, $matches);
 foreach ($matches[0] as $statement) { $db->query($statement); }
+// Migration 135 adds the origin metadata used by score reversal.
+$db->query("ALTER TABLE onlineexam_result_sync
+    ADD previous_metadata_json LONGTEXT NULL, ADD applied_metadata_json LONGTEXT NULL");
 $db->query("CREATE TABLE onlineexam (id INT AUTO_INCREMENT PRIMARY KEY, workflow_version INT, revision INT, session_id INT, class_id INT, subject_id INT,
     term VARCHAR(20), purpose VARCHAR(24), result_adapter VARCHAR(32), target_component VARCHAR(20), target_max_score DECIMAL(10,2),
     lifecycle_status VARCHAR(24), frozen_at DATETIME, exam_from DATETIME, exam_to DATETIME, is_active INT, is_random_question INT DEFAULT 0,
@@ -83,8 +86,23 @@ $db->query("CREATE TABLE student_session (id INT PRIMARY KEY, student_id INT, se
 $db->query("CREATE TABLE onlineexam_questions (id INT AUTO_INCREMENT PRIMARY KEY, onlineexam_id INT NULL, paper_id INT NULL, question_id INT NULL,
     paper_section_id INT NULL, display_order INT DEFAULT 0, is_compulsory TINYINT DEFAULT 0, authoring_json LONGTEXT NULL,
     marking_scheme LONGTEXT NULL, marks DECIMAL(10,2) DEFAULT 1, neg_marks DECIMAL(10,2) DEFAULT 0)");
+require_once __DIR__ . '/../helper/standard_score_helper.php';
+$component_columns = implode(', ', array_map(function ($component) {
+    return $component . ' FLOAT NOT NULL DEFAULT 0';
+}, Standard_score::COMPONENTS));
 $db->query("CREATE TABLE score (ID INT AUTO_INCREMENT PRIMARY KEY, StudentID INT, ClassID INT, SectionID INT, SubjectID INT,
-    Session VARCHAR(20), Term VARCHAR(20), ca1 DECIMAL(10,2) DEFAULT 0)");
+    Session VARCHAR(20), Term VARCHAR(20), " . $component_columns . ')');
+$all_school_sql = file_get_contents(__DIR__ . '/../docs/all_school_database_migrations.sql');
+$migration_146_start = strpos($all_school_sql, '-- Migration 146: distinguish unentered Compute Result components from grades.');
+review_assert($migration_146_start !== false, 'The all-school SQL must include migration 146.');
+$next_migration = preg_match('/^-- Migration [0-9]+:/m', $all_school_sql, $match, PREG_OFFSET_CAPTURE, $migration_146_start + 1)
+    ? $match[0][1] : strlen($all_school_sql);
+$migration_146_sql = substr($all_school_sql, $migration_146_start, $next_migration - $migration_146_start);
+foreach (array(1, 2) as $run) {
+    $db->conn_id->multi_query($migration_146_sql);
+    do { if ($result = $db->conn_id->store_result()) { $result->free(); } } while ($db->conn_id->more_results() && $db->conn_id->next_result());
+}
+review_assert(Standard_score::hasUnenteredComponents($db->conn_id), 'The score provenance migration must be rerunnable.');
 $db->query("CREATE TABLE subjects (id INT PRIMARY KEY, name VARCHAR(100), code VARCHAR(10))");
 $db->query("CREATE TABLE classes (id INT PRIMARY KEY, class VARCHAR(100))");
 $db->query("CREATE TABLE sections (id INT PRIMARY KEY, section VARCHAR(30))");
@@ -135,7 +153,6 @@ review_assert((float) $db->where('onlineexam_id',98)->get('onlineexam_papers')->
 $db->where_in('onlineexam_id', array(98, 99))->delete('onlineexam_papers');
 $db->where_in('id', array(98, 99))->delete('onlineexam');
 // Run the isolated phpMyAdmin bundle section twice as well as the framework migration.
-$all_school_sql = file_get_contents(__DIR__ . '/../docs/all_school_database_migrations.sql');
 $migration_137_start = strpos($all_school_sql, '-- SchoolLift Online Examination: candidate paper review (migration 137).');
 $migration_138_start = strpos($all_school_sql, '-- SchoolLift Online Examination: one subject-paper academic slot (migration 138).');
 $migration_139_start = strpos($all_school_sql, '-- SchoolLift Question Bank: session/term scope and assignment authorization');
@@ -531,7 +548,22 @@ $db->where('id', $theory_paper)->update('onlineexam_papers', array('paper_type'=
 $published_theory = $workflow->publishAssessment($theory_id, 10);
 review_assert(!empty($published_theory['success']), 'The grouped Theory paper must publish. ' . json_encode($published_theory));
 $question_bank->add(array_replace($source, array('id'=>$auto_question_id,'question'=>'A revised reusable prompt.')), json_encode($passage_definition));
+// Seed the same row Compute Result prepares when opened before the CBT.
+$compute_filters = array('StudentID'=>4,'ClassID'=>1,'SectionID'=>2,'SubjectID'=>2,'Session'=>'1','Term'=>'1st');
+Standard_score::ensureRow($db->conn_id, 4, 1, 2, 2, 1, '1st', true);
+Standard_score::ensureRow($db->conn_id, 4, 1, 2, 2, 1, '1st', true);
+$compute_row = $db->where($compute_filters)->get('score')->row_array();
+review_assert(Standard_score::isUnentered($compute_row, 'ca1') && $db->where($compute_filters)->count_all_results('score') === 1,
+    'Repeated Compute Result loads must create one unentered result row.');
+$manual_exam = Standard_score::saveComponent($db->conn_id, (int)$compute_row['ID'], 1, '1st', 'exam', '2.50');
+review_assert($manual_exam['status'] === 200 && $manual_exam['scores']['ca1'] === null,
+    'Saving a manual Exam grade must leave CA1 open for the CBT.');
 $db->insert('onlineexam_students', array('onlineexam_id'=>$theory_id,'student_session_id'=>4));
+foreach (array(6,7) as $student_id) {
+    $db->insert('students', array('id'=>$student_id,'is_active'=>'yes'));
+    $db->insert('student_session', array('id'=>$student_id,'student_id'=>$student_id,'session_id'=>1,'class_id'=>1,'section_id'=>2));
+    $db->insert('onlineexam_students', array('onlineexam_id'=>$theory_id,'student_session_id'=>$student_id));
+}
 $started_theory = $attempts->startPaper(4, $theory_id, $theory_paper);
 review_assert(!empty($started_theory['status']), 'The candidate must be able to open the mixed Theory paper. ' . json_encode($started_theory));
 $theory_attempt = (int) $started_theory['attempt']->id;
@@ -566,5 +598,48 @@ $marked = $operations->saveManualMark($theory_id, $pending[0]['id'], 7, array(),
 review_assert(!empty($marked['success']), 'The authorized marker can give partial credit. ' . json_encode($marked));
 $final_theory = $operations->finalizeManualMarking($theory_id, $theory_attempt, 10, $marking_scope);
 review_assert(!empty($final_theory['success']) && (float) $db->where('id', $theory_attempt)->get('onlineexam_candidate_attempts')->row()->final_score === 17.0,
-    'Finalizing the manual answer must combine it with the automatic ten marks.');
+    'Finalizing the manual answer must combine it with the automatic ten marks and update the existing Compute Result row. ' . json_encode($final_theory));
+$posted_row = $db->where($compute_filters)->get('score')->row_array();
+review_assert($posted_row['ID'] === $compute_row['ID'] && (float)$posted_row['ca1'] === 17.0
+    && !Standard_score::isUnentered($posted_row, 'ca1') && (float)$posted_row['exam'] === 2.5,
+    'The online grade must populate the original Compute Result row and preserve its other components.');
+$after_post = Standard_score::saveComponent($db->conn_id, (int)$posted_row['ID'], 1, '1st', 'ca2', '0');
+review_assert($after_post['status'] === 200 && $after_post['scores']['ca1'] === 17.0
+    && $after_post['scores']['ca2'] === 0.0 && $after_post['scores']['ca3'] === null,
+    'A manual zero must remain a grade and a later edit must preserve the posted CBT component.');
+
+foreach (array(6 => 'manual', 7 => 'legacy') as $student_id => $source) {
+    $filters = array_replace($compute_filters, array('StudentID'=>$student_id));
+    if ($source === 'manual') {
+        Standard_score::ensureRow($db->conn_id, $student_id, 1, 2, 2, 1, '1st', true);
+        $row = $db->where($filters)->get('score')->row_array();
+        Standard_score::saveComponent($db->conn_id, (int)$row['ID'], 1, '1st', 'ca1', '0');
+    } else {
+        $db->insert('score', $filters);
+    }
+    $started = $attempts->startPaper($student_id, $theory_id, $theory_paper);
+    review_assert(!empty($started['status']), 'Each zero-conflict candidate must start their paper.');
+    $id = (int)$started['attempt']->id;
+    $submission = $attempts->submitPaper($student_id, $id, $theory_paper, $started['attempt']->submission_key, array(
+        array('question_snapshot_id'=>(int)$by_source[$auto_question_id]->id,'response'=>'Beans','client_sequence'=>100),
+    ));
+    review_assert(!empty($submission['status']) && !empty($workflow->finalizeAttempt($id, 10)['success']),
+        'A blank manual response must allow the automatic grade to finalize.');
+    $blocked = $sync->syncCompletedAttempt($id, 10);
+    $row = $db->where($filters)->get('score')->row_array();
+    review_assert($blocked['status'] === 'conflict' && (float)$row['ca1'] === 0.0,
+        'The destination must preserve a ' . $source . ' zero unless staff take an explicit action.');
+    if ($source === 'legacy') {
+        $cleared = Standard_score::saveComponent($db->conn_id, (int)$row['ID'], 1, '1st', 'ca1', '');
+        review_assert($cleared['status'] === 200 && $cleared['scores']['ca1'] === null
+            && !empty($sync->syncCompletedAttempt($id, 10)['success'])
+            && (float)$db->where($filters)->get('score')->row()->ca1 === 10.0,
+            'An explicit clear and retry must recover a held existing CBT score without a new sitting.');
+    }
+}
+$voided = $sync->reverseAndVoidAttempt($theory_id, $theory_attempt, 'Authorized resit', 10);
+$reversed_row = $db->where($compute_filters)->get('score')->row_array();
+review_assert(!empty($voided['success']) && Standard_score::isUnentered($reversed_row, 'ca1')
+    && !Standard_score::isUnentered($reversed_row, 'ca2') && (float)$reversed_row['exam'] === 2.5,
+    'An approved resit should reopen only the component previously claimed by this exam.');
 echo "candidate review real-model MySQL tests passed\n";
