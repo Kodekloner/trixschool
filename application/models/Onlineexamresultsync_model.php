@@ -103,7 +103,7 @@ class Onlineexamresultsync_model extends CI_Model
      * claimed. Authorized replacement is narrow, audited, and only valid while
      * the destination still equals the value observed at conflict time.
      */
-    public function authorizeConflictReplacement($onlineexam_id, $ledger_id, $actor_id, $reason)
+    public function authorizeConflictReplacement($onlineexam_id, $ledger_id, $actor_id, $reason, $reviewed_conflict = null)
     {
         $reason = trim((string) $reason);
         if ($reason === '' || mb_strlen($reason) > 1000) {
@@ -118,6 +118,10 @@ class Onlineexamresultsync_model extends CI_Model
             || !in_array($row['adapter'], array('standard_component', 'holiday_assessment'), true)) {
             $this->db->trans_rollback();
             return array('success' => false, 'reason' => 'Only a held numeric-result conflict can be explicitly replaced.');
+        }
+        if ($reviewed_conflict !== null && !hash_equals(self::conflictReviewKey($row), $reviewed_conflict)) {
+            $this->db->trans_rollback();
+            return array('success' => false, 'reason' => 'This score conflict changed after it was reviewed.');
         }
         $now = date('Y-m-d H:i:s');
         $this->db->where('id', (int) $ledger_id)->update('onlineexam_result_sync', array(
@@ -144,6 +148,15 @@ class Onlineexamresultsync_model extends CI_Model
         }
         $this->db->trans_commit();
         return array('success' => true, 'attempt_id' => (int) $row['attempt_id']);
+    }
+
+    public static function conflictReviewKey(array $row)
+    {
+        return hash('sha256', json_encode(array(
+            (int) $row['id'], (int) $row['attempt_id'], (int) $row['student_session_id'],
+            $row['adapter'], $row['target_table'], (int) $row['target_record_id'], $row['target_field'],
+            $row['previous_value'], $row['source_fingerprint'],
+        )));
     }
 
     /** Backwards-compatible internal name used by deployments before v135. */
@@ -230,7 +243,7 @@ class Onlineexamresultsync_model extends CI_Model
         $current = (float) $row[$component];
         $unentered = Standard_score::isUnentered($row, $component);
         $ownership = $this->latestOwnedSync($context, 'score', $row['ID'], $component);
-        if (empty($ownership) && !$unentered && !$this->authorizedOverrideMatches($ledger, $current)) {
+        if (empty($ownership) && !$unentered && !$this->authorizedOverrideMatches($ledger, $row['ID'], $current)) {
             return $this->conflict($ledger['id'], 'score', $row['ID'], $component, 'The destination already contains a manually-entered or unrelated score.', $current);
         }
         if (!empty($ownership) && ($unentered || !$this->sameValue($current, $ownership['applied_value']))) {
@@ -390,7 +403,7 @@ class Onlineexamresultsync_model extends CI_Model
             && empty($row['source_onlineexam_id'])
             && empty($row['source_attempt_id'])
             && empty($row['source_sync_id']);
-        if (empty($ownership) && !$is_placeholder && !$this->authorizedOverrideMatches($ledger, $current)) {
+        if (empty($ownership) && !$is_placeholder && !$this->authorizedOverrideMatches($ledger, $row['id'], $current)) {
             return $this->conflict($ledger['id'], 'holiday_assessment_scores', $row['id'], 'score', 'The Holiday destination contains a manual or unrelated score.', $current);
         }
         if (!empty($ownership)
@@ -1236,9 +1249,10 @@ class Onlineexamresultsync_model extends CI_Model
         return (string) $current === (string) $expected;
     }
 
-    protected function authorizedOverrideMatches(array $ledger, $current)
+    protected function authorizedOverrideMatches(array $ledger, $record_id, $current)
     {
         return !empty($ledger['row']['override_authorized_at'])
+            && (int) $ledger['row']['target_record_id'] === (int) $record_id
             && array_key_exists('previous_value', $ledger['row'])
             && $this->sameValue($current, $ledger['row']['previous_value']);
     }

@@ -4,6 +4,8 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 /** Class-arm review. Reads are enrollment-bound and use shared academic scope. */
 class Onlineexamreview_model extends CI_Model
 {
+    const REPLACEMENT_BATCH_SIZE = 25;
+
     public function __construct()
     {
         parent::__construct();
@@ -96,6 +98,94 @@ class Onlineexamreview_model extends CI_Model
             return $this->componentOrder($left['value']) - $this->componentOrder($right['value']);
         });
         return array_values($components);
+    }
+
+    /** Preview the held numeric scores the current staff member can replace. */
+    public function replaceableConflicts(array $criteria, array $scope, array $reviewed_ids = array())
+    {
+        $component = $criteria['component'];
+        if ($component !== 'holiday' && !preg_match('/^(ca(?:[1-9]|10)|exam)$/D', $component)) {
+            return array();
+        }
+        $scope['access_mode'] = 'mark';
+        $adapter = $component === 'holiday' ? 'holiday_assessment' : 'standard_component';
+        $table = $component === 'holiday' ? 'holiday_assessment_scores' : 'score';
+        $field = $component === 'holiday' ? 'score' : $component;
+        $term = $this->db->escape($criteria['term']);
+        $target_join = $component === 'holiday'
+            ? 'r.id = rs.target_record_id AND r.student_id = ss.student_id AND r.session_id = ss.session_id
+               AND r.class_id = ss.class_id AND r.section_id = ss.section_id AND r.subject_id = e.subject_id AND r.term = ' . $term
+            : 'r.ID = rs.target_record_id AND r.StudentID = ss.student_id
+               AND r.ClassID = ss.class_id AND r.SectionID = ss.section_id AND r.SubjectID = e.subject_id
+               AND r.Session = ' . $this->db->escape((string) (int) $criteria['session_id']) . ' AND r.Term = ' . $term;
+        $section_id = (int) $criteria['section_id'];
+        $exam_ids = array();
+        foreach ($this->matchingExamIds($criteria, $component) as $exam) {
+            $access = $this->onlineexamoperations_model->canManageExam($exam['id'], $scope);
+            if (!empty($access['success']) && !empty($access['exam']['frozen_at'])
+                && $access['exam']['result_adapter'] === $adapter && in_array($section_id, $access['section_ids'], true)) {
+                $exam_ids[] = (int) $exam['id'];
+            }
+        }
+        if (!$exam_ids || !$this->db->table_exists($table)) {
+            return array();
+        }
+
+        $query = $this->db->select('rs.*, s.firstname, s.middlename, s.lastname, sub.name AS subject')
+            ->from('onlineexam_result_sync rs')
+            ->join('onlineexam_candidate_attempts a', 'a.id = rs.attempt_id AND a.onlineexam_id = rs.onlineexam_id')
+            ->join('onlineexam e', 'e.id = a.onlineexam_id')
+            ->join('onlineexam_students os', 'os.id = a.onlineexam_student_id AND os.onlineexam_id = e.id AND os.student_session_id = rs.student_session_id')
+            ->join('student_session ss', 'ss.id = rs.student_session_id')
+            ->join('students s', 's.id = ss.student_id')
+            ->join('subjects sub', 'sub.id = e.subject_id')
+            ->join($table . ' r', $target_join, 'inner', false)
+            ->where_in('rs.onlineexam_id', $exam_ids)
+            ->where('ss.session_id', (int) $criteria['session_id'])->where('ss.class_id', (int) $criteria['class_id'])
+            ->where('ss.section_id', $section_id)->where('s.is_active', 'yes')->where('os.candidate_status', 'assigned')
+            ->where('a.status', 'completed')->where('a.final_score = rs.source_score', null, false)
+            ->where('rs.status', 'conflict')->where('rs.adapter', $adapter)->where('rs.target_table', $table)
+            ->where('rs.target_field', $field)->where('rs.target_record_id >', 0)
+            ->where('rs.previous_value IS NOT NULL', null, false)
+            ->where('NOT EXISTS (SELECT 1 FROM onlineexam_result_sync newer
+                WHERE newer.attempt_id = rs.attempt_id AND newer.adapter = rs.adapter
+                AND newer.target_table = rs.target_table AND newer.target_field = rs.target_field
+                AND (newer.updated_at > rs.updated_at OR (newer.updated_at = rs.updated_at AND newer.id > rs.id)))', null, false);
+        if ($reviewed_ids) {
+            $query->where_in('rs.id', $reviewed_ids);
+        }
+
+        $rows = $query->order_by('s.firstname')->order_by('s.lastname')->order_by('s.id')->order_by('sub.name')->get()->result_array();
+        $this->load->model('onlineexamresultsync_model');
+        $conflicts = array();
+        foreach ($rows as $row) {
+            if (is_numeric($row['previous_value'])) {
+                $row['review_key'] = Onlineexamresultsync_model::conflictReviewKey($row);
+                $conflicts[] = $row;
+            }
+        }
+        return $conflicts;
+    }
+
+    public function replaceReviewedConflicts(array $criteria, array $scope, array $reviewed, $actor_id, $reason)
+    {
+        $counts = array('posted' => 0, 'skipped' => count($reviewed));
+        if (!$reviewed || count($reviewed) > self::REPLACEMENT_BATCH_SIZE) {
+            return $counts;
+        }
+        foreach ($this->replaceableConflicts($criteria, $scope, array_keys($reviewed)) as $row) {
+            $authorization = $this->onlineexamresultsync_model->authorizeConflictReplacement(
+                $row['onlineexam_id'], $row['id'], $actor_id, $reason, $reviewed[$row['id']]
+            );
+            if (!empty($authorization['success'])) {
+                $sync = $this->onlineexamresultsync_model->syncCompletedAttempt($authorization['attempt_id'], $actor_id);
+                if (!empty($sync['success']) && empty($sync['idempotent'])) {
+                    $counts['posted']++;
+                    $counts['skipped']--;
+                }
+            }
+        }
+        return $counts;
     }
 
     private function matchingExamIds(array $criteria, $component = '')

@@ -1794,16 +1794,25 @@ class Onlineexam extends Admin_Controller
         return $scope;
     }
 
+    private function reviewCriteria($post = false)
+    {
+        return array(
+            'session_id' => (int) ($this->reviewInput('session_id', $post) ?: ($post ? 0 : $this->setting_model->getCurrentSession())),
+            'term' => $this->reviewInput('term', $post),
+            'assessment_type' => $this->reviewInput('assessment_type', $post),
+            'class_id' => (int) $this->reviewInput('class_id', $post),
+            'section_id' => (int) $this->reviewInput('section_id', $post),
+            'component' => strtolower($this->reviewInput('component', $post)),
+        );
+    }
+
     public function review()
     {
         if (!$this->rbac->hasPrivilege('online_examination', 'can_view')) {
             access_denied();
         }
         $this->load->model('onlineexamreview_model');
-        $criteria = array('session_id' => (int) ($this->reviewInput('session_id') ?: $this->setting_model->getCurrentSession()),
-            'term' => $this->reviewInput('term'), 'assessment_type' => $this->reviewInput('assessment_type'),
-            'class_id' => (int) $this->reviewInput('class_id'), 'section_id' => (int) $this->reviewInput('section_id'),
-            'component' => strtolower($this->reviewInput('component')));
+        $criteria = $this->reviewCriteria();
         $teacher_id = $this->reviewTeacherId();
         $sections = $this->onlineexamreview_model->sections($criteria['session_id'], $criteria['class_id'], $teacher_id);
         $criteria_valid = in_array($criteria['term'], array('1st', '2nd', '3rd'), true)
@@ -1816,12 +1825,47 @@ class Onlineexam extends Admin_Controller
             'componentList' => $components,
             'sessionList' => $this->session_model->get(), 'classList' => $this->workflowViewClassChoices($criteria['session_id']),
             'review' => $ready ? $this->onlineexamreview_model->overview($criteria, $scope) : null,
+            'replaceable_conflicts' => $ready && $this->rbac->hasPrivilege('online_examination', 'can_edit')
+                ? $this->onlineexamreview_model->replaceableConflicts($criteria, $scope) : array(),
+            'workflow_csrf' => $this->session->userdata('onlineexam_workflow_csrf'),
             'review_input' => $this->session->flashdata('onlineexam_review_input'));
         $this->session->set_userdata('top_menu', 'Online_Examinations');
         $this->session->set_userdata('sub_menu', 'Online_Examinations/review');
         $this->load->view('layout/header', $data);
         $this->load->view('admin/onlineexam/review', $data);
         $this->load->view('layout/footer', $data);
+    }
+
+    public function reviewbulkscores()
+    {
+        if ($this->input->server('REQUEST_METHOD') !== 'POST') {
+            show_error('Method not allowed.', 405);
+        }
+        if (!$this->rbac->hasPrivilege('online_examination', 'can_view')
+            || !$this->rbac->hasPrivilege('online_examination', 'can_edit')) {
+            access_denied();
+        }
+        $this->requireWorkflowCsrf();
+        $this->load->model('onlineexamreview_model');
+        $criteria = $this->reviewCriteria(true);
+        $reviewed = json_decode($this->reviewInput('reviewed_conflicts', true), true);
+        $reason = trim((string) $this->security->xss_clean($this->reviewInput('override_reason', true)));
+        if (!is_array($reviewed) || !$reviewed || count($reviewed) > Onlineexamreview_model::REPLACEMENT_BATCH_SIZE
+            || $reason === '' || mb_strlen($reason) > 1000) {
+            show_error('Choose reviewed score conflicts and enter a reason of up to 1,000 characters.', 422);
+        }
+        foreach ($reviewed as $id => $key) {
+            if (!is_int($id) || $id < 1 || !is_string($key) || !preg_match('/^[a-f0-9]{64}$/D', $key)) {
+                show_error('One or more reviewed scores are invalid. Reload Review and try again.', 422);
+            }
+        }
+
+        $scope = $this->reviewScopeForSection($criteria['section_id'], $this->reviewTeacherId());
+        $counts = $this->onlineexamreview_model->replaceReviewedConflicts(
+            $criteria, $scope, $reviewed, (int) $this->customlib->getStaffID(), $reason
+        );
+        $counts['csrf_hash'] = $this->security->get_csrf_hash();
+        $this->output->set_content_type('application/json')->set_output(json_encode($counts));
     }
 
     public function reviewsections()

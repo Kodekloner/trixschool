@@ -32,8 +32,9 @@ class ReviewTestSettings {
     public function getSetting() { return (object) array('class_teacher'=>'yes','my_question'=>'1'); }
 }
 class ReviewTestCustomlib {
+    public $staff_id = 10;
     public function getUserData() { return array('role_id'=>2); }
-    public function getStaffID() { return 10; }
+    public function getStaffID() { return $this->staff_id; }
 }
 class ReviewTestSession {
     public function userdata($key) {
@@ -559,7 +560,7 @@ $manual_exam = Standard_score::saveComponent($db->conn_id, (int)$compute_row['ID
 review_assert($manual_exam['status'] === 200 && $manual_exam['scores']['ca1'] === null,
     'Saving a manual Exam grade must leave CA1 open for the CBT.');
 $db->insert('onlineexam_students', array('onlineexam_id'=>$theory_id,'student_session_id'=>4));
-foreach (array(6,7) as $student_id) {
+foreach (array(6,7,8,9) as $student_id) {
     $db->insert('students', array('id'=>$student_id,'is_active'=>'yes'));
     $db->insert('student_session', array('id'=>$student_id,'student_id'=>$student_id,'session_id'=>1,'class_id'=>1,'section_id'=>2));
     $db->insert('onlineexam_students', array('onlineexam_id'=>$theory_id,'student_session_id'=>$student_id));
@@ -608,7 +609,8 @@ review_assert($after_post['status'] === 200 && $after_post['scores']['ca1'] === 
     && $after_post['scores']['ca2'] === 0.0 && $after_post['scores']['ca3'] === null,
     'A manual zero must remain a grade and a later edit must preserve the posted CBT component.');
 
-foreach (array(6 => 'manual', 7 => 'legacy') as $student_id => $source) {
+$bulk_attempts = array();
+foreach (array(6 => 'manual', 7 => 'legacy', 8 => 'manual', 9 => 'manual') as $student_id => $source) {
     $filters = array_replace($compute_filters, array('StudentID'=>$student_id));
     if ($source === 'manual') {
         Standard_score::ensureRow($db->conn_id, $student_id, 1, 2, 2, 1, '1st', true);
@@ -620,6 +622,7 @@ foreach (array(6 => 'manual', 7 => 'legacy') as $student_id => $source) {
     $started = $attempts->startPaper($student_id, $theory_id, $theory_paper);
     review_assert(!empty($started['status']), 'Each zero-conflict candidate must start their paper.');
     $id = (int)$started['attempt']->id;
+    $bulk_attempts[$student_id] = $id;
     $submission = $attempts->submitPaper($student_id, $id, $theory_paper, $started['attempt']->submission_key, array(
         array('question_snapshot_id'=>(int)$by_source[$auto_question_id]->id,'response'=>'Beans','client_sequence'=>100),
     ));
@@ -637,6 +640,32 @@ foreach (array(6 => 'manual', 7 => 'legacy') as $student_id => $source) {
             'An explicit clear and retry must recover a held existing CBT score without a new sitting.');
     }
 }
+$bulk_criteria = array('session_id'=>1,'term'=>'1st','assessment_type'=>'term','class_id'=>1,'section_id'=>2,'component'=>'ca1');
+$bulk_scope = array('section_ids'=>array(2),'staff_id'=>10);
+$preview = $review->replaceableConflicts($bulk_criteria, $bulk_scope);
+$reviewed = array_column($preview, 'review_key', 'id');
+review_assert(array_map('intval', array_column($preview, 'student_session_id')) === array(6,8,9),
+    'The bulk preview must include only the eligible held results in the selected class arm.');
+$GLOBALS['review_services']['customlib']->staff_id = 999;
+review_assert($review->replaceableConflicts($bulk_criteria, array_replace($bulk_scope, array('staff_id'=>999))) === array(),
+    'A staff member without subject marking access must never preview bulk replacements.');
+$GLOBALS['review_services']['customlib']->staff_id = 10;
+review_assert($review->replaceableConflicts(array_replace($bulk_criteria, array('component'=>'exam')), $bulk_scope) === array(),
+    'The selected result component must restrict the bulk preview.');
+$out_of_scope = $review->replaceReviewedConflicts(array_replace($bulk_criteria, array('section_id'=>1)), $bulk_scope, $reviewed, 10, 'Reviewed scores');
+review_assert($out_of_scope === array('posted'=>0,'skipped'=>3), 'Submitting reviewed IDs in a different class arm must leave all scores ineligible.');
+$db->where(array_replace($compute_filters, array('StudentID'=>9)))->update('score', array('ca1'=>3));
+$sync->syncCompletedAttempt($bulk_attempts[9], 10);
+$bulk_result = $review->replaceReviewedConflicts($bulk_criteria, $bulk_scope, $reviewed, 10, 'Verified results for this class arm');
+review_assert($bulk_result === array('posted'=>2,'skipped'=>1), 'Bulk replacement must post both reviewed scores and skip a changed conflict.');
+$bulk_retry = $review->replaceReviewedConflicts($bulk_criteria, $bulk_scope, $reviewed, 10, 'Verified results for this class arm');
+review_assert($bulk_retry === array('posted'=>0,'skipped'=>3), 'Retrying a batch must not post the same scores again.');
+$scores = $db->select('StudentID, ca1')->where('SubjectID',2)->where_in('StudentID',array(6,8,9))->order_by('StudentID')->get('score')->result_array();
+review_assert(array_map('floatval', array_column($scores, 'ca1')) === array(10.0,10.0,3.0),
+    'Bulk posting must preserve the destination changed after the preview.');
+$bulk_audit = $db->where('onlineexam_id',$theory_id)->where('action','authorize_result_conflict_replacement')->get('onlineexam_audit_log')->result_array();
+review_assert(count($bulk_audit) === 2 && json_decode($bulk_audit[0]['after_json'], true)['override_reason'] === 'Verified results for this class arm',
+    'A bulk action must audit the provided reason separately for every replaced result.');
 $voided = $sync->reverseAndVoidAttempt($theory_id, $theory_attempt, 'Authorized resit', 10);
 $reversed_row = $db->where($compute_filters)->get('score')->row_array();
 review_assert(!empty($voided['success']) && Standard_score::isUnentered($reversed_row, 'ca1')
