@@ -12,6 +12,7 @@
 .onlineexam-review .review-subtitle { display:block; margin-top:4px; font-weight:normal; }
 .onlineexam-review .review-scroll { max-height:70vh; overflow-y:auto; }
 .onlineexam-review .review-table thead th { position:sticky; top:0; z-index:1; }
+#review-bulk-modal .review-bulk-scores { max-height:35vh; overflow:auto; }
 #onlineexam-review-modal .modal-dialog { max-width:640px; width:calc(100% - 20px); margin:24px auto; }
 #onlineexam-review-modal .modal-body { overflow-wrap:anywhere; }
 #onlineexam-review-modal .review-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
@@ -66,6 +67,11 @@
                 <?php } elseif (empty($review['students'])) { ?><div class="box-body"><p>No active students were found in this class arm.</p></div>
                 <?php } else { ?>
                     <div class="box-body">
+                        <?php if (!empty($replaceable_conflicts)) { ?>
+                            <button type="button" class="btn btn-warning" id="review-bulk-open" data-toggle="modal" data-target="#review-bulk-modal">
+                                Use online scores for all (<?php echo count($replaceable_conflicts); ?>)
+                            </button>
+                        <?php } ?>
                         <p class="text-muted">Select a result to review the student's work, reschedule it or record a score.</p>
                         <div class="table-responsive onlineexam-scroll review-scroll" role="region" aria-label="Students and examination papers" tabindex="0">
                             <table class="table table-bordered review-table">
@@ -96,6 +102,44 @@
         <div class="modal-body" aria-live="polite"></div>
     </div></div>
 </div>
+<?php if (!empty($replaceable_conflicts)) { ?>
+<div class="modal fade" id="review-bulk-modal" tabindex="-1" role="dialog" aria-labelledby="review-bulk-title" data-backdrop="static">
+    <div class="modal-dialog" role="document"><div class="modal-content">
+        <form method="post" id="review-bulk-form" action="<?php echo site_url('admin/onlineexam/reviewbulkscores'); ?>">
+            <?php echo $this->customlib->getCSRF(); ?>
+            <input type="hidden" name="onlineexam_workflow_token" value="<?php echo html_escape($workflow_csrf); ?>">
+            <?php foreach ($criteria as $name => $value) { ?>
+                <input type="hidden" name="<?php echo html_escape($name); ?>" value="<?php echo html_escape($value); ?>">
+            <?php } ?>
+            <div class="modal-header"><h4 class="modal-title" id="review-bulk-title">Use online scores for all listed results</h4></div>
+            <div class="modal-body">
+                <p>Review the existing scores before replacing them. The reason will be recorded for each replacement.</p>
+                <div class="table-responsive review-bulk-scores" tabindex="0" role="region" aria-label="Scores selected for replacement">
+                    <table class="table table-condensed">
+                        <thead><tr><th scope="col">Student</th><th scope="col">Subject</th><th scope="col">Existing</th><th scope="col">Online</th></tr></thead>
+                        <tbody><?php foreach ($replaceable_conflicts as $conflict) { ?>
+                            <tr data-conflict-id="<?php echo (int) $conflict['id']; ?>" data-review-key="<?php echo html_escape($conflict['review_key']); ?>">
+                                <th scope="row"><?php echo html_escape(trim(implode(' ', array_filter(array($conflict['firstname'], $conflict['middlename'], $conflict['lastname']))))); ?></th>
+                                <td><?php echo html_escape($conflict['subject']); ?></td>
+                                <td><?php echo number_format((float) $conflict['previous_value'], 2); ?></td>
+                                <td><?php echo number_format((float) $conflict['scaled_score'], 2); ?></td>
+                            </tr>
+                        <?php } ?></tbody>
+                    </table>
+                </div>
+                <div class="form-group"><label for="review-bulk-reason">Reason for using the online scores</label>
+                    <textarea class="form-control" name="override_reason" id="review-bulk-reason" rows="2" maxlength="1000" required></textarea>
+                </div>
+                <p id="review-bulk-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal" id="review-bulk-close">Cancel</button>
+                <button type="submit" class="btn btn-warning" id="review-bulk-apply">Replace <?php echo count($replaceable_conflicts); ?> scores</button>
+            </div>
+        </form>
+    </div></div>
+</div>
+<?php } ?>
 <script>
 (function ($) {
     'use strict';
@@ -138,6 +182,63 @@
         }
         $form.find('[data-review-save]').prop('disabled', true);
     });
+
+    var $bulkForm = $('#review-bulk-form');
+    if ($bulkForm.length) {
+        var $bulkModal = $('#review-bulk-modal');
+        var $bulkClose = $('#review-bulk-close');
+        var $bulkStatus = $('#review-bulk-status');
+        var processing = false, refresh = false;
+        $('#review-criteria').on('change', 'select', function () { $('#review-bulk-open').prop('disabled', true); });
+        $bulkModal.on('hide.bs.modal', function () { return !processing; });
+        $bulkModal.on('hidden.bs.modal', function () { if (refresh) { window.location.reload(); } });
+        $bulkForm.on('submit', function (event) {
+            event.preventDefault();
+            if (processing || refresh) { return; }
+            var $reason = $('#review-bulk-reason');
+            if (!$.trim($reason.val())) {
+                $bulkStatus.text('Enter a reason for replacing the scores.');
+                $reason.focus();
+                return;
+            }
+            var rows = $bulkForm.find('[data-conflict-id]').get();
+            var params = $bulkForm.serializeArray();
+            var batchSize = <?php echo (int) Onlineexamreview_model::REPLACEMENT_BATCH_SIZE; ?>;
+            var csrfName = <?php echo json_encode($this->security->get_csrf_token_name()); ?>;
+            var offset = 0, posted = 0, skipped = 0;
+            processing = true;
+            $reason.add($bulkClose).add('#review-bulk-apply').prop('disabled', true);
+            function finish(message) {
+                processing = false;
+                refresh = true;
+                $bulkStatus.text(message);
+                $bulkClose.prop('disabled', false).text('Close and refresh').focus();
+            }
+            function nextBatch() {
+                var batch = {};
+                rows.slice(offset, offset + batchSize).forEach(function (row) {
+                    batch[row.getAttribute('data-conflict-id')] = row.getAttribute('data-review-key');
+                });
+                var end = Math.min(offset + batchSize, rows.length);
+                $bulkStatus.text('Processing scores ' + (offset + 1) + ' to ' + end + ' of ' + rows.length + '…');
+                $.post($bulkForm.attr('action'), params.concat({name:'reviewed_conflicts', value:JSON.stringify(batch)}), null, 'json')
+                    .done(function (result) {
+                        posted += Number(result.posted);
+                        skipped += Number(result.skipped);
+                        params.forEach(function (input) { if (input.name === csrfName) { input.value = result.csrf_hash; } });
+                        offset = end;
+                        if (offset < rows.length) {
+                            nextBatch();
+                        } else {
+                            finish('Posted ' + posted + ' and skipped ' + skipped + ' of ' + rows.length + ' scores.');
+                        }
+                    }).fail(function () {
+                        finish('Processing was interrupted after ' + posted + ' confirmed posts. Refresh Review to check what remains.');
+                    });
+            }
+            nextBatch();
+        });
+    }
 
     function clearComponents(message) {
         $('#review-component').empty().append($('<option>', {value:'', text:'Select'})).prop('disabled', true);

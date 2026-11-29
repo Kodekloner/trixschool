@@ -822,6 +822,7 @@ Clicking a cell shows the student, assessment/paper, status, maximum, duration, 
 - **Record score from a supervised paper exam** records a whole-paper recovery score when that mapping supports it.
 - **Retry result update** retries a pending, failed, error, or conflict synchronization after its cause is corrected.
 - **Use online score instead** is the audited numeric conflict override described above.
+- **Use online scores for all** previews the held numeric results you can mark under the loaded Review filters. Confirm the listed scores and enter one reason. Results that change after the preview are skipped. Each successful replacement has its own audit record.
 
 The Review form retains its values if validation fails and reopens the same modal so the user can correct the problem.
 
