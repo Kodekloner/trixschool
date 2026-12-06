@@ -1,5 +1,21 @@
 <?php
 
+if (!function_exists('get_result_page_contact_email')) {
+    function get_result_page_contact_email($schoolHost)
+    {
+        // Result pages are standalone PHP scripts outside the CodeIgniter bootstrap.
+        defined('BASEPATH') || define('BASEPATH', __DIR__ . '/../system/');
+        defined('APPPATH') || define('APPPATH', __DIR__ . '/../application/');
+        defined('ENVIRONMENT') || define('ENVIRONMENT', 'production');
+
+        require_once APPPATH . 'helpers/support_email_helper.php';
+        $config = [];
+        require APPPATH . 'config/incoming_email.php';
+
+        return schoollift_support_configured_inbound_address($config['ses_inbound_mail_local_part'], $schoolHost);
+    }
+}
+
 if (!function_exists('normalize_result_page_reltype')) {
     function normalize_result_page_reltype($value)
     {
