@@ -216,6 +216,7 @@ $promotionOutcome = $showPromotionOutcome
     )
     : build_promotion_outcome('pending', '', 'system', 'not_applicable');
 $resultBrandPalette = build_result_brand_palette($rowsch_settings['app_primary_color_code'] ?? '#1f4e78');
+$resultContactEmail = get_result_page_contact_email($defRUlsec);
 ?>
 
 <body style="background: rgb(236, 234, 234);">
@@ -254,7 +255,9 @@ $resultBrandPalette = build_result_brand_palette($rowsch_settings['app_primary_c
                             <p class="schname" style="font-size:25px"><?php echo htmlspecialchars($rowsch_settings['name'], ENT_QUOTES, 'UTF-8'); ?></p>
                             <p class="schloc" style="color: rgb(185, 7, 7);font-size:16px;margin-top:-20px;"><?php echo htmlspecialchars($rowsch_settings['address'], ENT_QUOTES, 'UTF-8'); ?>.</p>
                             <div style="margin-top:-10px;text-align:center">
-                                <span>Email: <?php echo htmlspecialchars($rowsch_settings['email'], ENT_QUOTES, 'UTF-8'); ?></span><br />
+                                <?php if ($resultContactEmail !== ''): ?>
+                                    <span>Email: <?php echo htmlspecialchars($resultContactEmail, ENT_QUOTES, 'UTF-8'); ?></span><br />
+                                <?php endif; ?>
                                 <span>Website: <?php echo htmlspecialchars($defRUlsec, ENT_QUOTES, 'UTF-8'); ?></span>
                             </div>
                         </div>

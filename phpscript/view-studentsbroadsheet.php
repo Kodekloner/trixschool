@@ -121,9 +121,7 @@ if ($countGetclass_sections > 0) {
                     WHERE session_id = '$session' AND class_id = '$classid' AND section_id = '$sectionnew'
                 )
         ";
-    if (mysqli_query($link, $sqlDeleteStale)) {
-        echo "cleanup done: stale scores removed<br>";
-    } else {
+    if (!mysqli_query($link, $sqlDeleteStale)) {
         echo "cleanup failed: " . mysqli_error($link) . '<br>';
     }
 

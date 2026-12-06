@@ -84,7 +84,8 @@ if (!function_exists('schoollift_support_configured_inbound_address')) {
         $query_builder = true;
         $db = array();
         $database_configs = array();
-        include APPPATH . 'config/database.php';
+        // A deployment's database config may assume the current host has an active group.
+        @include APPPATH . 'config/database.php';
 
         $groups = array();
         foreach (array($database_configs, $db) as $collection) {
