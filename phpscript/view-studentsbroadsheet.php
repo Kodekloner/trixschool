@@ -1,5 +1,6 @@
 <?php
 include('../database/config.php');
+require_once __DIR__ . '/../helper/resultpage_helper.php';
 
 $classsectionactual = $_POST['classsectionactual'];
 
@@ -164,6 +165,7 @@ if ($countGetclass_sections > 0) {
             $averageScore = (!empty($rowgetscoreAVG['Total'])) ? $rowgetscoreAVG['Total'] : 0;
 
             // Get grade and remark based on the average score
+            $gradeRow = null;
             if ($averageScore != 0) {
                 $sqlgetgradstuc = "SELECT * 
                 FROM `gradingstructure` 
@@ -173,27 +175,18 @@ if ($countGetclass_sections > 0) {
                     AND $averageScore <= RangeEnd 
                     AND ClassID = '$classid'";
                 $resultgetgradstuc = mysqli_query($link, $sqlgetgradstuc);
-                $rowgetgradstuc = mysqli_fetch_assoc($resultgetgradstuc);
-                if ($rowgetgradstuc) {
-                    $grade  = $rowgetgradstuc['Grade'];
-                    $remark = $rowgetgradstuc['Remark'];
-                } else {
-                    $grade  = 'NA';
-                    $remark = 'NA';
-                }
-            } else {
-                $grade  = 'NA';
-                $remark = 'NA';
+                $gradeRow = mysqli_fetch_assoc($resultgetgradstuc);
             }
 
             // Store all data for this student
             $studentsData[] = [
-                'student'       => $rowGetstudent_session,
-                'subjectScores' => $subjectScores,
-                'totalScore'    => $totalScore,
-                'averageScore'  => $averageScore,
-                'grade'         => $grade,
-                'remark'        => $remark
+                'student'        => $rowGetstudent_session,
+                'subjectScores'  => $subjectScores,
+                'totalScore'     => $totalScore,
+                'averageScore'   => $averageScore,
+                'averageDisplay' => format_broadsheet_average($averageScore, $gradeRow),
+                'grade'          => $gradeRow['Grade'] ?? 'NA',
+                'remark'         => $gradeRow['Remark'] ?? 'NA'
             ];
         } while ($rowGetstudent_session = mysqli_fetch_assoc($queryGetstudent_session));
     }
@@ -223,8 +216,7 @@ if ($countGetclass_sections > 0) {
         // Display the total score
         echo '<td><b>' . $data['totalScore'] . '</b></td>';
 
-        // Display the average score formatted to one decimal place
-        echo '<td><b>' . number_format($data['averageScore'], 1) . '</b></td>';
+        echo '<td><b>' . $data['averageDisplay'] . '</b></td>';
 
         // Display grade and remark
         echo '<td><b>' . $data['grade'] . '</b></td>';

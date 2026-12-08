@@ -27,6 +27,15 @@ assert_same('2nd', get_result_page_effective_term('2nd', 'termly'), 'Termly meta
 assert_same(0.0, safe_result_average(100, 0), 'A zero denominator should return a finite zero.');
 assert_same(77.0, safe_result_average(2695, 35), 'Student 179 cumulative average should be 77.');
 
+$cPlusBand = ['RangeStart' => '60', 'RangeEnd' => '69.99'];
+assert_same('69.96', format_broadsheet_average(909.5 / 13, $cPlusBand), 'A broadsheet average below 70 should display at two decimals.');
+assert_same('70.00', format_broadsheet_average(70, ['RangeStart' => '70', 'RangeEnd' => '74.99']), 'An exact grade boundary should keep two decimals.');
+$customBand = ['RangeStart' => '40.442', 'RangeEnd' => '50.678'];
+assert_same('40.443', format_broadsheet_average('40.443', $customBand), 'Preserve precision when rounding would display below the assigned band.');
+assert_same('50.676', format_broadsheet_average('50.676', $customBand), 'Preserve precision when rounding would display above the assigned band.');
+assert_same('69.996', format_broadsheet_average('69.996', null), 'An average in a grade gap should not be displayed inside a band.');
+assert_same('0.00', format_broadsheet_average(0, null), 'A zero average should keep two decimals.');
+
 $rows = [
     ['id' => 99, 'term' => 'Select Term', 'domain1' => 5, 'domain2' => 5],
     ['id' => 1, 'term' => '1st', 'domain1' => 4, 'domain2' => 5],
