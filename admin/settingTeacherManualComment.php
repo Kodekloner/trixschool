@@ -213,6 +213,8 @@
 
                                                     <h3 class="card-title">Class Teacher Manual Comment</h3>
 
+                                                    <div id="manualCommentStatus" role="status"></div>
+                                                    <button type="button" id="retryManualCommentSave" class="btn btn-sm btn-outline-primary" hidden>Retry unsaved comments</button>
                                                     <div class="table-responsive m-t-40" id="tbl_data">
                                                         <div class="alert alert-primary" role="alert">
                                                             Please Filter to proceed.
@@ -254,8 +256,11 @@
     <script src="../assets/js/datatables.min.js"></script>
     <script src="../assets/js/pdfmake.min.js"></script>
     <script src="../assets/js/vfs_fonts.js"></script>
+    <script src="../assets/js/manual-comment-autosave.js"></script>
 
     <script>
+        var manualComments = createManualCommentAutosave('#tbl_data', '#manualCommentStatus', '#retryManualCommentSave');
+
         function isValidValue(value) {
             return value !== undefined && value !== null && value !== '' && value !== '0';
         }
@@ -269,6 +274,7 @@
         }
 
         function resetTable(message) {
+            manualComments.clear();
             $('#tbl_data').html('<div class="alert alert-primary" role="alert">' + message + '</div>');
         }
 
@@ -374,8 +380,6 @@
 
         $("body").on("click", "#getstud", function() {
 
-            $('#tbl_data').html('<i class="fa fa-circle-o-notch fa-spin"></i> ...Processing');
-
             var staffid = $("#staffid").val();
             var classsection = $("#classsection").val();
             var classsectionactual = $('#classsection :selected').data('id');
@@ -386,22 +390,15 @@
             var RemarkType = 'teacher';
 
             if (isValidValue(classid) && isValidValue(classsection) && isValidValue(session) && isValidValue(term) && isValidValue(staffid) && classsectionactual) {
-                $.ajax({
-                    url: '../../../phpscript/view-studentmanualcomment.php',
-                    method: 'POST',
-                    data: {
-                        classid: classid,
-                        classsection: classsection,
-                        classsectionactual: classsectionactual,
-                        session: session,
-                        term: term,
-                        RemarkType: RemarkType,
-                        resultType: resultType,
-                        staffid: staffid
-                    },
-                    success: function(maindata2) {
-                        $('#tbl_data').html(maindata2);
-                    }
+                manualComments.load({
+                    classid: classid,
+                    classsection: classsection,
+                    classsectionactual: classsectionactual,
+                    session: session,
+                    term: term,
+                    RemarkType: RemarkType,
+                    resultType: resultType,
+                    staffid: staffid
                 });
             } else {
                 resetTable('Please filter to view student list');
@@ -441,42 +438,6 @@
             $(this).addclass('selected');
             $('.sideBar').removeClass('showMenu');
         })
-
-        $(document).on('input', '.britishfield', function() {
-
-            var studentid = $(this).data('id');
-
-            var extcomment = $(this).val();
-
-            var session = $("#session").val();
-
-            var term = $("#term").val();
-
-            var RemarkType = 'teacher';
-
-            var staffid = $("#staffid").val();
-
-            var resultType = $("#resultType").val();
-
-            $.ajax({
-                type: "POST",
-                url: "../../../phpscript/updateStudentmancomment.php",
-                data: {
-                    studentid: studentid,
-                    extcomment: extcomment,
-                    session: session,
-                    term: term,
-                    RemarkType: RemarkType,
-                    staffid: staffid,
-                    resultType: resultType || 'termly'
-                },
-                cache: false,
-                success: function(result) {
-
-                }
-            });
-
-        });
 
         syncResultTypeState();
         resetClassOptions('Please select Staff and Session first');

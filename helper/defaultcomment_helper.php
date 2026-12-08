@@ -412,13 +412,12 @@ if (!function_exists('get_school_head_comment_data')) {
                              AND `Session` = '$sessionId'
                              AND `Term` = '$termSafe'
                              AND `ResultSubType` = '$resultSubTypeSafe'
-                             AND TRIM(COALESCE(`remark`, '')) != ''
                            ORDER BY `id` DESC
                            LIMIT 1";
         $fixedRemarkResult = mysqli_query($link, $fixedRemarkSql);
         $fixedRemarkRow = ($fixedRemarkResult && mysqli_num_rows($fixedRemarkResult) > 0) ? mysqli_fetch_assoc($fixedRemarkResult) : null;
 
-        if (!empty($fixedRemarkRow)) {
+        if (!empty($fixedRemarkRow) && trim((string) $fixedRemarkRow['remark']) !== '') {
             $staffId = resolve_school_head_staff_id($link, $fixedRemarkRow['StaffID'] ?? 0);
 
             return [
