@@ -2,15 +2,25 @@
 include('../database/config.php');
 require_once('../helper/resultpage_helper.php');
 require_once('../helper/promotion_helper.php');
+require_once('../helper/manual_comment_helper.php');
+header('Content-Type: text/html; charset=UTF-8');
+mysqli_set_charset($link, 'utf8mb4');
 
-$classsectionactual = $_POST['classsectionactual'];
-$classid = $_POST['classid'];
-$session = $_POST['session'];
+$classsectionactual = (int) ($_POST['classsectionactual'] ?? 0);
+$classid = (int) ($_POST['classid'] ?? 0);
+$session = (int) ($_POST['session'] ?? 0);
 $resultSubType = normalize_result_page_reltype($_POST['resultType'] ?? 'termly') ?: 'termly';
 $term = get_result_page_effective_term($_POST['term'] ?? '', $resultSubType);
-$staffid = $_POST['staffid'] ?? 0;
-$RemarkType = $_POST['RemarkType'];
-$remarkStaffFilter = ($RemarkType === 'teacher' && !empty($staffid) && $staffid !== '0') ? " AND `StaffID` = '$staffid'" : '';
+$staffid = (int) ($_POST['staffid'] ?? 0);
+$RemarkType = $_POST['RemarkType'] ?? '';
+
+if ($classsectionactual <= 0 || $classid <= 0 || $session <= 0
+    || !in_array($term, ['1st', '2nd', '3rd'], true)
+    || !in_array($RemarkType, ['teacher', 'SchoolHead'], true)
+    || ($RemarkType === 'teacher' && $staffid <= 0)) {
+    http_response_code(422);
+    return;
+}
 
 // --- Get the class section mapping ---
 $sqlclasseschecker = "SELECT * FROM class_sections WHERE section_id = '$classsectionactual' AND class_id = '$classid'";
@@ -93,15 +103,7 @@ if ($is_kindergarten) {
     if ($countGetstudent_session > 0) {
         while ($row = mysqli_fetch_assoc($queryGetstudent_session)) {
             $id = $row['StudentID'];
-            // Fetch existing comment (if any) from remark table
-            $sqlGetremark = "SELECT * FROM `remark` 
-                             WHERE StudentID='$id' 
-                               AND `Session`='$session' 
-                               AND Term = '$term' 
-                               AND `RemarkType` = '$RemarkType'
-                               AND `ResultSubType` = '$resultSubType'" . $remarkStaffFilter;
-            $queryGetremark = mysqli_query($link, $sqlGetremark);
-            $rowGetremark = mysqli_fetch_assoc($queryGetremark);
+            $rowGetremark = find_manual_comment($link, $id, $session, $term, $RemarkType, $resultSubType, $staffid);
             $comment = $rowGetremark['remark'] ?? '';
 
             echo '<tr>
@@ -111,7 +113,7 @@ if ($is_kindergarten) {
                     <td>
                         <textarea type="text" rows="4" class="form-control britishfield" 
                                   data-id="' . $id . '" 
-                                  placeholder="input comment here">' . htmlspecialchars($comment) . '</textarea>
+                                  placeholder="input comment here">' . "\n" . htmlspecialchars($comment, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>
                     </td>
                   </tr>';
         }
@@ -185,14 +187,7 @@ if ($reltype == 'british') {
         while ($row = mysqli_fetch_assoc($queryGetstudent_session)) {
             $id = $row['StudentID'];
 
-            $sqlGetremark = "SELECT * FROM `remark` 
-                             WHERE StudentID='$id' 
-                               AND `Session`='$session' 
-                               AND Term = '$term' 
-                               AND `RemarkType` = '$RemarkType'
-                               AND `ResultSubType` = '$resultSubType'" . $remarkStaffFilter;
-            $queryGetremark = mysqli_query($link, $sqlGetremark);
-            $rowGetremark = mysqli_fetch_assoc($queryGetremark);
+            $rowGetremark = find_manual_comment($link, $id, $session, $term, $RemarkType, $resultSubType, $staffid);
             $comment = $rowGetremark['remark'] ?? '';
 
             echo '<tr>
@@ -204,7 +199,7 @@ if ($reltype == 'british') {
                     <td>
                         <textarea type="text" rows="4" class="form-control britishfield" 
                                   data-id="' . $id . '" 
-                                  placeholder="input comment here">' . htmlspecialchars($comment) . '</textarea>
+                                  placeholder="input comment here">' . "\n" . htmlspecialchars($comment, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>
                     </td>
                   </tr>';
         }
@@ -310,15 +305,7 @@ if ($countGetstudent_session > 0) {
     while ($row = mysqli_fetch_assoc($queryGetstudent_session)) {
         $id = $row['StudentID'];
 
-        // Fetch existing comment (if any)
-        $sqlGetremark = "SELECT * FROM `remark` 
-                         WHERE StudentID='$id' 
-                           AND `Session`='$session' 
-                           AND Term = '$term' 
-                           AND `RemarkType` = '$RemarkType'
-                           AND `ResultSubType` = '$resultSubType'" . $remarkStaffFilter;
-        $queryGetremark = mysqli_query($link, $sqlGetremark);
-        $rowGetremark = mysqli_fetch_assoc($queryGetremark);
+        $rowGetremark = find_manual_comment($link, $id, $session, $term, $RemarkType, $resultSubType, $staffid);
         $comment = $rowGetremark['remark'] ?? '';
 
         if ($resultSubType == 'midterm' && !empty($midtermIndices)) {
@@ -436,7 +423,7 @@ if ($countGetstudent_session > 0) {
                 <td>
                     <textarea type="text" rows="4" class="form-control britishfield" 
                               data-id="' . $id . '" 
-                              placeholder="input comment here">' . htmlspecialchars($comment) . '</textarea>
+                              placeholder="input comment here">' . "\n" . htmlspecialchars($comment, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>
                 </td>
               </tr>';
     }

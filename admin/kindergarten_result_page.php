@@ -1,5 +1,6 @@
 <?php
 include('../database/config.php');
+mysqli_set_charset($link, 'utf8mb4');
 require_once('../helper/defaultcomment_helper.php');
 require_once('../helper/promotion_helper.php');
 require_once('../helper/resultpage_helper.php');
@@ -142,6 +143,7 @@ require_once('../helper/resultpage_helper.php');
 	$sql_principal_remark = "
     SELECT remark, StaffID FROM remark
     WHERE RemarkType = 'SchoolHead' AND StudentID = '$student_id' AND Session = '$session' AND Term = '$term' AND ResultSubType = '$resultSubType'
+    ORDER BY id DESC LIMIT 1
 ";
 	$res_principal = mysqli_query($link, $sql_principal_remark);
 	$principal_row = (mysqli_num_rows($res_principal) > 0) ? mysqli_fetch_assoc($res_principal) : [];
@@ -300,7 +302,7 @@ require_once('../helper/resultpage_helper.php');
 					<div class="result-report__legacy-comments" aria-label="Result comments">
 						<div class="row mt-4">
 							<div class="col-sm-10 col-md-10">
-								<p class="pl-3" style="text-align: justify;"><b>CLASS TEACHER'S REMARK:</b> <?php echo htmlspecialchars($teacher_remark, ENT_QUOTES, 'UTF-8'); ?></p>
+								<p class="pl-3" style="text-align: justify;"><b>CLASS TEACHER'S REMARK:</b> <?php echo nl2br(htmlspecialchars($teacher_remark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
 							</div>
 							<div class="col-sm-2 col-md-2 signature-container" aria-label="Class teacher's signature">
 								<?php echo $teacher_sign; ?>
@@ -309,7 +311,7 @@ require_once('../helper/resultpage_helper.php');
 
 						<div class="row mt-2">
 							<div class="col-sm-10 col-md-10">
-								<p class="pl-3" style="text-align: justify;"><b>PRINCIPAL/HEAD TEACHER'S COMMENT:</b> <?php echo htmlspecialchars($principal_remark, ENT_QUOTES, 'UTF-8'); ?></p>
+								<p class="pl-3" style="text-align: justify;"><b>PRINCIPAL/HEAD TEACHER'S COMMENT:</b> <?php echo nl2br(htmlspecialchars($principal_remark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
 							</div>
 							<div class="col-sm-2 col-md-2 signature-container" aria-label="Head teacher's signature">
 								<?php echo $principal_sign; ?>

@@ -11,6 +11,7 @@ if ($resultSubType === '') {
 }
 
 include('../database/config.php');
+mysqli_set_charset($link, 'utf8mb4');
 require_once('../helper/defaultcomment_helper.php');
 ?>
 <!DOCTYPE html>
@@ -916,7 +917,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                     <div class="row">
                                         <div class="col-sm-10 col-md-10">
                                             <div align="center">
-                                                <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                             </div>
                                         </div>
 
@@ -931,7 +932,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                         <div class="row">
                                             <div class="col-sm-10 col-md-10">
                                                 <div>
-                                                    <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                    <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                 </div>
                                             </div>
 
@@ -2820,7 +2821,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div align="center">
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -2834,7 +2835,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div>
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -4747,7 +4748,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div align="center">
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -4761,7 +4762,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div>
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -5047,7 +5048,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div align="center">
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -5061,7 +5062,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div>
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -6552,7 +6553,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div align="center">
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -6566,7 +6567,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div>
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -7923,7 +7924,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div align="center">
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo $teacherRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">CLASS TEACHER'S COMMENT:</b>&nbsp;<?php echo nl2br(htmlspecialchars((string) $teacherRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 
@@ -7937,7 +7938,7 @@ $resultContactEmail = get_result_page_contact_email($defRUlsec);
                                                 <div class="row">
                                                     <div class="col-sm-10 col-md-10">
                                                         <div>
-                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo $principalRemark; ?></p>
+                                                            <p style="text-align: justify;"><b style="font-weight:600;">PRINCIPAL/HEAD TEACHER'S COMMENT:</b>&nbsp;&nbsp;&nbsp;<?php echo nl2br(htmlspecialchars((string) $principalRemark, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')); ?></p>
                                                         </div>
                                                     </div>
 

@@ -162,6 +162,8 @@
 
 										<h3 class="card-title">Head Teacher Manual Comment</h3>
 
+										<div id="manualCommentStatus" role="status"></div>
+										<button type="button" id="retryManualCommentSave" class="btn btn-sm btn-outline-primary" hidden>Retry unsaved comments</button>
 										<div class="table-responsive m-t-40" id="tbl_data">
 											<div class="alert alert-primary" role="alert">
                                                 Please Filter to proceed.
@@ -203,8 +205,11 @@
    <script src="../assets/js/datatables.min.js"></script>
 	<script src="../assets/js/pdfmake.min.js"></script>
 	<script src="../assets/js/vfs_fonts.js"></script>
+    <script src="../assets/js/manual-comment-autosave.js"></script>
 
     <script>
+        var manualComments = createManualCommentAutosave('#tbl_data', '#manualCommentStatus', '#retryManualCommentSave');
+
         function isValidValue(value)
         {
             return value !== undefined && value !== null && value !== '' && value !== '0';
@@ -212,6 +217,7 @@
 
         function resetTable(message)
         {
+            manualComments.clear();
             $('#tbl_data').html('<div class="alert alert-primary" role="alert">' + message + '</div>');
         }
 
@@ -279,8 +285,6 @@
         
         $("body").on("click", "#getstud", function(){
             
-            $('#tbl_data').html('<i class="fa fa-circle-o-notch fa-spin"></i> ...Processing');
-            
             var classsectionactual = $("#classsection").val();
             
             var classid = $("#class").val();
@@ -295,29 +299,19 @@
             
             if(classid != '' && classid != '0' && classsectionactual != '' && classsectionactual != '0' && session != '' && session != '0' && term != '' && term != '0')
             {
-                $.ajax({
-                    url: '../../../phpscript/view-studentmanualcomment.php',
-                    method:'POST',
-                    data:{
-                        classid: classid,
-                        session: session,
-                        term: term,
-                        classsectionactual: classsectionactual,
-                        RemarkType: RemarkType,
-                        resultType: resultType,
-                        staffid: 0
-                    },
-                    
-                    success: function(maindata2) {
-                    
-                        $('#tbl_data').html(maindata2);
-                              
-                    }
+                manualComments.load({
+                    classid: classid,
+                    session: session,
+                    term: term,
+                    classsectionactual: classsectionactual,
+                    RemarkType: RemarkType,
+                    resultType: resultType,
+                    staffid: 0
                 });
             }
             else
             {
-                $('#tbl_data').html('Please filter to view student list');
+                resetTable('Please filter to view student list');
                 
             }
              
@@ -356,43 +350,6 @@
             $('.sideBar').removeClass('showMenu');
         })
         
-        $(document).on('input', '.britishfield', function () {
-            
-            var studentid = $(this).data('id');
-            
-            var extcomment = $(this).val();
-        
-            var session = $("#session").val();
-            
-            var term = $("#term").val();
-            
-            var RemarkType = 'SchoolHead';
-            
-            var staffid = 0;
-
-            var resultType = $("#resultType").val() || 'termly';
-            
-            $.ajax({
-                type: "POST",
-                url: "../../../phpscript/updateStudentmancomment.php",
-                data: {
-                    studentid: studentid,
-                    extcomment: extcomment,
-                    session: session,
-                    term: term,
-                    RemarkType: RemarkType,
-                    staffid: staffid,
-                    resultType: resultType
-                },
-                cache: false,
-                success: function(result)
-                {
-                    
-                }
-            });
-      
-        });
-
         syncResultTypeState();
         resetSectionOptions('Select Class first');
     </script>
