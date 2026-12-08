@@ -387,18 +387,18 @@ class Subjectgroup_model extends MY_Model
         }
     }
 
-    function check_section_data_exists($sections, $id)
+    public function check_section_data_exists($sections, $id)
     {
-
-        $this->db->where('session_id', $this->current_session);
-        $this->db->where_in('class_section_id', $sections);
-        $this->db->where('subject_group_id !=', $id);
-
-        $query = $this->db->get('subject_group_class_sections');
-        if ($query->num_rows() > 0) {
-            return TRUE;
-        } else {
-            return FALSE;
-        }
+        // Schools without cascading foreign keys can retain links to deleted groups.
+        return $this->db->select('subject_groups.id')
+            ->from('subject_group_class_sections AS assignment')
+            ->join('subject_groups', 'subject_groups.id = assignment.subject_group_id', 'inner')
+            ->where('assignment.session_id', $this->current_session)
+            ->where('subject_groups.session_id', $this->current_session)
+            ->where_in('assignment.class_section_id', $sections)
+            ->where('subject_groups.id !=', $id)
+            ->limit(1)
+            ->get()
+            ->num_rows() > 0;
     }
 }
