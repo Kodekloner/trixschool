@@ -50,6 +50,22 @@ if (!function_exists('safe_result_average')) {
     }
 }
 
+if (!function_exists('format_broadsheet_average')) {
+    function format_broadsheet_average($average, ?array $gradeRow): string
+    {
+        $display = number_format($average, 2, '.', '');
+        $displayValue = (float) $display;
+
+        // Keep the original precision when rounding would misrepresent the grade band.
+        if ($displayValue !== (float) $average
+            && ($gradeRow === null || $displayValue < $gradeRow['RangeStart'] || $displayValue > $gradeRow['RangeEnd'])) {
+            return (string) $average;
+        }
+
+        return $display;
+    }
+}
+
 if (!function_exists('get_result_page_effective_term')) {
     function get_result_page_effective_term($term, $reltype)
     {
