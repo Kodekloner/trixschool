@@ -2,19 +2,30 @@
 include('../database/config.php');
 require_once __DIR__ . '/../helper/standard_score_helper.php';
 
-$classsection = $_POST['classsection'];
+$classsection = (int) ($_POST['classsection'] ?? 0);
 
-$classsectionactual = $_POST['classsectionactual'];
+$classsectionactual = (int) ($_POST['classsectionactual'] ?? 0);
 
-$classid = $_POST['classid'];
+$classid = (int) ($_POST['classid'] ?? 0);
 
-$session = $_POST['session'];
+$session = (int) ($_POST['session'] ?? 0);
 
-$term = $_POST['term'];
+$term = $_POST['term'] ?? '';
 
-$subjects = $_POST['subjects'];
+$subjects = (int) ($_POST['subjects'] ?? 0);
 
-$sqlGetclass_sections = "SELECT * FROM `class_sections` WHERE `id`='$classsection'";
+if (min($classsection, $classsectionactual, $classid, $session, $subjects) <= 0 || !in_array($term, ['1st', '2nd', '3rd'], true)) {
+    http_response_code(422);
+    exit('Choose a session, term, class, arm and subject.');
+}
+
+$assigned = result_assigned_subject_condition($classid, $classsectionactual, $session, (string) $subjects);
+if (mysqli_num_rows(mysqli_query($link, "SELECT 1 WHERE $assigned")) === 0) {
+    http_response_code(422);
+    exit('This subject is no longer assigned to the selected class and arm. Reload the subject list.');
+}
+
+$sqlGetclass_sections = "SELECT * FROM `class_sections` WHERE `id`='$classsection' AND class_id='$classid' AND section_id='$classsectionactual'";
 $queryGetclass_sections = mysqli_query($link, $sqlGetclass_sections);
 $rowGetclass_sections = mysqli_fetch_assoc($queryGetclass_sections);
 $countGetclass_sections = mysqli_num_rows($queryGetclass_sections);

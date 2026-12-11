@@ -543,6 +543,11 @@
 
         });
 
+        function showScoreLoadError(request) {
+            var message = request.status === 422 ? request.responseText : "Could not load the scores. Try again.";
+            $('#tbl_data').text(message);
+        }
+
         $("body").on("click", "#getstud", function() {
 
             $('#tbl_data').html('<i class="fa fa-circle-o-notch fa-spin"></i> ...Processing');
@@ -582,10 +587,12 @@
                                 //alert(maindata3)                            
                                 $('#tbl_data').html(maindata3);
 
-                            }
+                            },
+                            error: showScoreLoadError
                         });
 
-                    }
+                    },
+                    error: showScoreLoadError
                 });
             } else {
                 $('#tbl_data').html('Please filter and select subject to view student list');
@@ -765,49 +772,7 @@
 
                         $('#tbl_data').html('<i class="fa fa-circle-o-notch fa-spin"></i> ...Processing');
 
-                        var subjects = $("#subjects").val();
-
-                        var classsection = $("#classsection").val();
-
-                        var classsectionactual = $('#classsection :selected').data('id');
-
-                        var classid = $("#class").val();
-
-                        var session = $("#session").val();
-
-                        var term = $("#term").val();
-
-                        if (classid != '' && classid != '0' && classsection != '' && classsection != '0' && session != '' && session != '0' && term != '' && term != '0' && subjects != '' && subjects != '0') {
-                            var dataString = 'classid=' + classid + '&classsection=' + classsection + '&session=' + session + '&term=' + term + '&subjects=' + subjects + '&classsectionactual=' + classsectionactual;
-
-                            // alert(dataString);
-                            $.ajax({
-                                url: '../../../phpscript/insert-studentsscoretbl.php',
-                                method: 'POST',
-                                data: dataString,
-
-                                success: function(maindata2) {
-
-                                    // alert(maindata2);
-
-                                    $.ajax({
-                                        url: '../../../phpscript/get-subjectsstudents.php',
-                                        method: 'POST',
-                                        data: dataString,
-
-                                        success: function(maindata3) {
-
-                                            $('#tbl_data').html(maindata3);
-
-                                        }
-                                    });
-
-                                }
-                            });
-                        } else {
-                            $('#tbl_data').html('Please filter and select subject to view student list');
-
-                        }
+                        $('#getstud').trigger('click');
                         //location.reload();   
                         $('#ProcToDelSelScore').html('Yes! Delete');
                         // $('#ProcToDelSelStaff').attr('disabled', true);                                    

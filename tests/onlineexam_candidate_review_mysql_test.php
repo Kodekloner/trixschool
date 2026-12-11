@@ -116,6 +116,7 @@ $db->query("CREATE TABLE subject_timetable (id INT AUTO_INCREMENT PRIMARY KEY, d
     subject_group_id INT, subject_group_subject_id INT, staff_id INT, session_id INT)");
 $db->query("CREATE TABLE subject_group_class_sections (id INT AUTO_INCREMENT PRIMARY KEY, subject_group_id INT, class_section_id INT, session_id INT)");
 $db->query("CREATE TABLE subject_group_subjects (id INT AUTO_INCREMENT PRIMARY KEY, subject_group_id INT, subject_id INT, session_id INT)");
+$db->query("CREATE TABLE subject_groups (id INT PRIMARY KEY, session_id INT)");
 $db->query("CREATE TABLE sessions (id INT PRIMARY KEY, session VARCHAR(30))");
 $db->query("CREATE TABLE sch_settings (id INT PRIMARY KEY, session_id INT, term VARCHAR(10))");
 $db->query("CREATE TABLE roles (id INT PRIMARY KEY, name VARCHAR(100))");
@@ -212,6 +213,7 @@ $db->query("INSERT INTO classes VALUES (1,'Primary 1'),(2,'Primary 2')");
 $db->query("INSERT INTO sections VALUES (1,'A'),(2,'B')");
 $db->query("INSERT INTO class_sections VALUES (1,1,1),(2,1,2)");
 $db->query("INSERT INTO subject_group_class_sections(subject_group_id,class_section_id,session_id) VALUES (1,1,1),(2,2,1),(3,1,2)");
+$db->query("INSERT INTO subject_groups(id,session_id) VALUES (1,1),(2,1),(3,2)");
 $db->query("INSERT INTO subject_group_subjects(subject_group_id,subject_id,session_id) VALUES (1,1,1),(2,2,1),(3,3,2),(1,3,2)");
 $db->query("INSERT INTO teacher_subjects(teacher_id,subject_id,session_id,class_section_id) VALUES (10,1,1,1),(10,2,2,2),(11,2,1,2)");
 $db->query("INSERT INTO subjecttables(day,class_id,section_id,subject_group_id,subject_group_subject_id,staff_id,session_id)
@@ -229,6 +231,13 @@ review_assert($partial_scope['view_sections'] === array(1)
 $choices = $legacy->getWorkflowAcademicChoices(1,1,'1st',1);
 review_assert(array_column($choices['subjects'],'id') === array(2,1), 'Subjects must be filtered by both curriculum session records.');
 review_assert(array_column($choices['sections'],'id') === array(1), 'Class arms must be filtered by the chosen subject.');
+$db->query("INSERT INTO subject_group_class_sections(subject_group_id,class_section_id,session_id) VALUES (99,1,1)");
+$db->query("INSERT INTO subject_group_subjects(subject_group_id,subject_id,session_id) VALUES (99,1,1),(99,3,1)");
+review_assert(array_column($legacy->getWorkflowAcademicChoices(1,1,'1st',1)['subjects'],'id') === array(2,1),
+    'An orphaned group must not add a subject or repeat an active subject.');
+review_assert(!$legacy->subjectIsAssignedToAcademicScope(1, array(1), 3, 1), 'A deleted group must not qualify as a result destination.');
+$db->where('subject_group_id', 99)->delete('subject_group_subjects');
+$db->where('subject_group_id', 99)->delete('subject_group_class_sections');
 $choices = $legacy->getWorkflowAcademicChoices(1,1,'2nd',1,10);
 review_assert(array_column($choices['subjects'],'id') === array(2,1), 'Direct and timetable assignments in the selected session must both grant exact subject access.');
 review_assert(array_column($legacy->getWorkflowAcademicChoices(1,1,'2nd',2,10)['sections'],'id') === array(2), 'A timetable assignment must expose only its exact class arm.');

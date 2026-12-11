@@ -559,6 +559,7 @@ class Onlineexam_model extends MY_model
             ->from('class_sections')
             ->join('sections', 'sections.id=class_sections.section_id')
             ->join('subject_group_class_sections sgcs', 'sgcs.class_section_id=class_sections.id')
+            ->join('subject_groups sg', 'sg.id=sgcs.subject_group_id AND sg.session_id=sgcs.session_id')
             ->join('subject_group_subjects sgs', 'sgs.subject_group_id=sgcs.subject_group_id')
             ->join('subjects', 'subjects.id=sgs.subject_id')
             ->where('class_sections.class_id', (int) $class_id)
@@ -591,7 +592,7 @@ class Onlineexam_model extends MY_model
      */
     public function subjectIsAssignedToAcademicScope($class_id, $section_ids, $subject_id, $session_id)
     {
-        foreach (array('class_sections', 'subject_group_class_sections', 'subject_group_subjects') as $table) {
+        foreach (array('class_sections', 'subject_group_class_sections', 'subject_group_subjects', 'subject_groups') as $table) {
             if (!$this->db->table_exists($table)) {
                 return false;
             }
@@ -608,6 +609,7 @@ class Onlineexam_model extends MY_model
             ->distinct()
             ->from('class_sections')
             ->join('subject_group_class_sections sgcs', 'sgcs.class_section_id = class_sections.id')
+            ->join('subject_groups sg', 'sg.id = sgcs.subject_group_id AND sg.session_id = sgcs.session_id')
             ->join('subject_group_subjects sgs', 'sgs.subject_group_id = sgcs.subject_group_id')
             ->where('class_sections.class_id', $class_id)
             ->where_in('class_sections.section_id', $section_ids)

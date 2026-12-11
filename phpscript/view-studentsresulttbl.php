@@ -1,6 +1,7 @@
 <?php
 include('../database/config.php');
 require_once('../helper/publishresult_helper.php');
+require_once __DIR__ . '/../helper/promotion_helper.php';
 
 function build_student_result_url(
     $isKindergarten,
@@ -213,6 +214,7 @@ $reldate = date('Y-m-d');
 $sql_kindergarten = "SELECT assessment_id FROM kindergarten_assignment WHERE class_id = '$classid' LIMIT 1";
 $result_kindergarten = mysqli_query($link, $sql_kindergarten);
 $is_kindergarten = (mysqli_num_rows($result_kindergarten) > 0);
+$assignedSubjects = result_assigned_subject_condition($classid, $classsectionactual, $session, 'score.SubjectID');
 
 $kindergarten_assessment_id = $is_kindergarten ? mysqli_fetch_assoc($result_kindergarten)['assessment_id'] : 0;
 
@@ -287,7 +289,7 @@ if ($rolefirst == 'student' || $rolefirst == 'parent') {
                 $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `britishresult` INNER JOIN students ON britishresult.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND Term = '$term' AND britishresult.StudentID='$staffid' AND students.is_active = 'yes' ORDER BY full_name ASC";
             } else {
                 if ($reltype == 'cummulative') {
-                    $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND score.StudentID='$staffid' AND students.is_active = 'yes' ORDER BY full_name ASC";
+                    $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND score.StudentID='$staffid' AND $assignedSubjects AND students.is_active = 'yes' ORDER BY full_name ASC";
                 } else {
                     $sqlGetstudent_session = "SELECT DISTINCT 
                             StudentID, 
@@ -303,7 +305,8 @@ if ($rolefirst == 'student' || $rolefirst == 'parent') {
                             AND ClassID = '$classid' 
                             AND SectionID = '$sectionnew' 
                             AND Term = '$term' 
-                            AND score.StudentID = '$staffid' 
+                            AND score.StudentID = '$staffid'
+                            AND $assignedSubjects
                             AND students.is_active = 'yes' 
                           ORDER BY full_name ASC";
                 }
@@ -406,9 +409,9 @@ if ($rolefirst == 'student' || $rolefirst == 'parent') {
             $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `britishresult` INNER JOIN students ON britishresult.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND Term = '$term' AND students.is_active = 'yes' ORDER BY full_name ASC";
         } else {
             if ($reltype == 'cummulative') {
-                $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND students.is_active = 'yes' ORDER BY full_name ASC";
+                $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND $assignedSubjects AND students.is_active = 'yes' ORDER BY full_name ASC";
             } else {
-                $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND Term = '$term' AND students.is_active = 'yes' ORDER BY full_name ASC";
+                $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no, CONCAT(students.lastname, ' ', COALESCE(students.middlename, ''), ' ', students.firstname) AS full_name FROM `score` INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND Term = '$term' AND $assignedSubjects AND students.is_active = 'yes' ORDER BY full_name ASC";
             }
         }
         $queryGetstudent_session = mysqli_query($link, $sqlGetstudent_session);

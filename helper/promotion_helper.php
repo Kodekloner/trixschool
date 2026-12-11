@@ -428,7 +428,7 @@ if (!function_exists('get_promotion_automatic_outcome')) {
         }
 
         $criteriaId = (int) ($assignment['criteria_id'] ?? 0);
-        $scoreData = get_student_annual_score_data($link, $studentId, $sessionId, $classId, $sectionId);
+        $scoreData = get_student_annual_score_data($link, $studentId, $sessionId, $classId, $sectionId, true);
         $requirements = get_promotion_priority_requirements($link, $criteriaId);
         $outcome = evaluate_promotion_rule(
             $scoreData['overall_average'],
@@ -662,6 +662,9 @@ if (!function_exists('result_assigned_subject_condition')) {
                     FROM class_sections assigned_class
                     INNER JOIN subject_group_class_sections assigned_group
                         ON assigned_group.class_section_id = assigned_class.id
+                    INNER JOIN subject_groups active_group
+                        ON active_group.id = assigned_group.subject_group_id
+                       AND active_group.session_id = assigned_group.session_id
                     INNER JOIN subject_group_subjects assigned_group_subject
                         ON assigned_group_subject.subject_group_id = assigned_group.subject_group_id
                        AND assigned_group_subject.session_id = assigned_group.session_id
@@ -671,6 +674,14 @@ if (!function_exists('result_assigned_subject_condition')) {
                       AND assigned_class.section_id = '$sectionId'
                       AND assigned_group.session_id = '$sessionId'
                 )";
+    }
+}
+
+if (!function_exists('result_assigned_subject_list_sql')) {
+    function result_assigned_subject_list_sql($classId, $sectionId, $sessionId)
+    {
+        $assigned = result_assigned_subject_condition($classId, $sectionId, $sessionId, 'subjects.id');
+        return "SELECT subjects.id, subjects.name FROM subjects WHERE $assigned ORDER BY subjects.name, subjects.id";
     }
 }
 

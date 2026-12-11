@@ -216,8 +216,26 @@ class Subjecttimetable_model extends MY_Model
 
     public function getparentSubjectByClassandSectionDay($class_id, $section_id, $day)
     {
-        $sql = "SELECT `subject_group_subjects`.`subject_id`,subjects.name as `subject_name`,subjects.code,subjects.type,staff.name,staff.surname,staff.employee_id,`subject_timetable`.*,class_sections.id as class_section_id ,subject_group_class_sections.id as `subject_group_class_sections_id` FROM `subject_timetable` JOIN `subject_group_subjects` ON `subject_timetable`.`subject_group_subject_id` = `subject_group_subjects`.`id`inner JOIN subjects on subject_group_subjects.subject_id = subjects.id INNER JOIN staff on staff.id=subject_timetable.staff_id inner JOIN class_sections on class_sections.class_id=subject_timetable.class_id and class_sections.section_id=subject_timetable.section_id INNER JOIN subject_group_class_sections on subject_group_class_sections.class_section_id=class_sections.id WHERE `subject_timetable`.`class_id` = " . $this->db->escape($class_id) . " AND `subject_timetable`.`section_id` = " . $this->db->escape($section_id) . " AND `subject_timetable`.`day` = " . $this->db->escape($day) . " AND `subject_timetable`.`session_id` = " . $this->current_session . " and staff.is_active=1 and subject_group_class_sections.session_id=" . $this->current_session . " order by subject_timetable.start_time asc";
-        $query = $this->db->query($sql);
+        $sql = "SELECT gs.subject_id, s.name AS subject_name, s.code, s.type,
+                       st.name, st.surname, st.employee_id, t.*, cs.id AS class_section_id,
+                       a.id AS subject_group_class_sections_id
+                FROM subject_timetable t
+                JOIN subject_group_subjects gs ON gs.id = t.subject_group_subject_id AND gs.session_id = t.session_id
+                JOIN subjects s ON s.id = gs.subject_id
+                JOIN staff st ON st.id = t.staff_id AND st.is_active = 1
+                JOIN class_sections cs ON cs.class_id = t.class_id AND cs.section_id = t.section_id
+                JOIN subject_group_class_sections a ON a.id = (
+                    SELECT MIN(assignments.id) FROM subject_group_class_sections assignments
+                    JOIN subject_groups g ON g.id = assignments.subject_group_id AND g.session_id = assignments.session_id
+                    JOIN subject_group_subjects active_subject
+                      ON active_subject.subject_group_id = g.id AND active_subject.session_id = g.session_id
+                     AND active_subject.subject_id = gs.subject_id
+                    WHERE assignments.class_section_id = cs.id
+                      AND assignments.session_id = t.session_id
+                )
+                WHERE t.class_id = ? AND t.section_id = ? AND t.day = ? AND t.session_id = ?
+                ORDER BY t.start_time";
+        $query = $this->db->query($sql, [$class_id, $section_id, $day, $this->current_session]);
 
         return $query->result();
     }

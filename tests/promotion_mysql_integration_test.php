@@ -63,6 +63,7 @@ promotion_mysql_exec($link, "SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ERROR_F
 $tables = array(
     'subject_group_class_sections',
     'subject_group_subjects',
+    'subject_groups',
     'class_sections',
     'promotion_note_overrides',
     'promotion_criteria_subjects',
@@ -99,6 +100,7 @@ promotion_mysql_exec($link, "CREATE TABLE class_sections (
     class_id INT NOT NULL,
     section_id INT NOT NULL
 ) ENGINE=InnoDB");
+promotion_mysql_exec($link, "CREATE TABLE subject_groups (id INT PRIMARY KEY, session_id INT NOT NULL) ENGINE=InnoDB");
 promotion_mysql_exec($link, "CREATE TABLE subject_group_class_sections (
     subject_group_id INT NOT NULL,
     class_section_id INT NOT NULL,
@@ -244,6 +246,7 @@ promotion_mysql_exec($link, "INSERT INTO classes (id, class) VALUES (7, 'Basic 1
 promotion_mysql_exec($link, "INSERT INTO subjects (id, name) VALUES
     (101, 'English Language'), (102, 'Mathematics'), (103, 'Basic Science')");
 promotion_mysql_exec($link, "INSERT INTO class_sections (id, class_id, section_id) VALUES (1, 7, 12), (2, 7, 13)");
+promotion_mysql_exec($link, "INSERT INTO subject_groups (id, session_id) VALUES (1, 10)");
 promotion_mysql_exec($link, "INSERT INTO subject_group_class_sections (subject_group_id, class_section_id, session_id)
     VALUES (1, 1, 10), (1, 2, 10)");
 promotion_mysql_exec($link, "INSERT INTO subject_group_subjects (subject_group_id, subject_id, session_id)
@@ -353,6 +356,20 @@ promotion_mysql_assert_same('promoted', $automatic['decision'], 'Meeting the ove
 promotion_mysql_assert_same('PROMOTED TO: Basic 2', $automatic['note'], 'The configured target class must appear in the automatic note.');
 promotion_mysql_assert_same(55.0, $automatic['overall_average'], 'Review and result decisions must reuse the same annual average.');
 promotion_mysql_assert_same(60.0, $automatic['priority_results'][0]['average'], 'The review outcome must expose the priority-subject score.');
+
+promotion_mysql_exec($link, "INSERT INTO subjects (id, name) VALUES (104, 'Removed subject')");
+promotion_mysql_exec($link, "INSERT INTO subject_group_class_sections (subject_group_id, class_section_id, session_id) VALUES (1, 1, 10), (99, 1, 10)");
+promotion_mysql_exec($link, "INSERT INTO subject_group_subjects (subject_group_id, subject_id, session_id) VALUES (99, 101, 10), (99, 104, 10)");
+promotion_mysql_exec($link, "INSERT INTO score (StudentID, ClassID, SectionID, SubjectID, Session, Term, exam) VALUES (1, 7, 12, 104, 10, '1st', 10)");
+$removedScoreId = (int) mysqli_insert_id($link);
+$subjects = mysqli_fetch_all(mysqli_query($link, result_assigned_subject_list_sql(7, 12, 10)), MYSQLI_ASSOC);
+promotion_mysql_assert_same([103, 101, 102], array_map('intval', array_column($subjects, 'id')), 'The live class list must show each subject once and exclude the deleted group.');
+$termScores = get_result_subject_scores($link, 1, 10, 7, 12, '1st', 'termly');
+ksort($termScores);
+promotion_mysql_assert_same([101 => 50.0, 102 => 40.0], $termScores, 'Deleted and duplicate group links must not affect term scores.');
+$scopedAutomatic = get_promotion_automatic_outcome($link, 1, 10, 7, 12, false);
+promotion_mysql_assert_same($automatic, $scopedAutomatic, 'Promotion averages and decisions must ignore the removed subject score.');
+promotion_mysql_exec($link, "DELETE FROM score WHERE ID = '$removedScoreId'");
 
 $qualitative = get_promotion_automatic_outcome($link, 1, 10, 7, 12, true);
 promotion_mysql_assert_same('pending', $qualitative['decision'], 'British and kindergarten automatic decisions must remain pending.');

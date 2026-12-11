@@ -14,9 +14,17 @@ class syllabus_model extends CI_Model {
 
  
   public function getmysubjects($class_id, $section_id) {
-        $sql = "SELECT subject_group_subjects.id as subject_group_subjects_id,subject_group_class_sections.id as subject_group_class_sections_id,subjects.name,subjects.code,subjects.id as subject_id FROM `class_sections` join subject_group_class_sections on subject_group_class_sections.class_section_id=class_sections.id join subject_group_subjects on subject_group_subjects.subject_group_id=subject_group_class_sections.subject_group_id join subjects on subject_group_subjects.subject_id=subjects.id WHERE subject_group_class_sections.session_id=".$this->current_session." and class_sections.class_id=" . $this->db->escape($class_id) . " and class_sections.section_id=" . $this->db->escape($section_id);
+        $sql = "SELECT MIN(gs.id) AS subject_group_subjects_id, MIN(a.id) AS subject_group_class_sections_id,
+                       s.name, s.code, s.id AS subject_id
+                FROM class_sections cs
+                JOIN subject_group_class_sections a ON a.class_section_id = cs.id
+                JOIN subject_groups g ON g.id = a.subject_group_id AND g.session_id = a.session_id
+                JOIN subject_group_subjects gs ON gs.subject_group_id = g.id AND gs.session_id = g.session_id
+                JOIN subjects s ON s.id = gs.subject_id
+                WHERE a.session_id = ? AND cs.class_id = ? AND cs.section_id = ?
+                GROUP BY g.id, s.id, s.name, s.code";
 
-        $query = $this->db->query($sql);
+        $query = $this->db->query($sql, [$this->current_session, $class_id, $section_id]);
        
         return $query->result();
     }
@@ -32,9 +40,14 @@ class syllabus_model extends CI_Model {
 
     public function get_studentsyllabus($data) {
 
-        $sql = "SELECT class_sections.id as class_section_id,subject_group_class_sections.id as subject_group_class_section_id FROM `class_sections` inner join subject_group_class_sections on subject_group_class_sections.class_section_id=class_sections.id WHERE `subject_group_class_sections`.`session_id`=".$this->current_session." and  `class_id`=" . $this->db->escape($data->class_id) . " and `section_id`=" . $this->db->escape($data->section_id);
+        $sql = "SELECT cs.id AS class_section_id, MIN(a.id) AS subject_group_class_section_id
+                FROM class_sections cs
+                JOIN subject_group_class_sections a ON a.class_section_id = cs.id
+                JOIN subject_groups g ON g.id = a.subject_group_id AND g.session_id = a.session_id
+                WHERE a.session_id = ? AND cs.class_id = ? AND cs.section_id = ?
+                GROUP BY cs.id, g.id";
 
-        $query = $this->db->query($sql);
+        $query = $this->db->query($sql, [$this->current_session, $data->class_id, $data->section_id]);
         return $query->result();
     }
 

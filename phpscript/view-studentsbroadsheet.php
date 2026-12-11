@@ -1,233 +1,129 @@
 <?php
 include('../database/config.php');
 require_once __DIR__ . '/../helper/resultpage_helper.php';
+require_once __DIR__ . '/../helper/promotion_helper.php';
 
-$classsectionactual = $_POST['classsectionactual'];
+$sectionId = (int) ($_POST['classsectionactual'] ?? 0);
+$classId = (int) ($_POST['classid'] ?? 0);
+$sessionId = (int) ($_POST['session'] ?? 0);
+$term = $_POST['term'] ?? '';
 
-$classid = $_POST['classid'];
-
-$session = $_POST['session'];
-
-$term = $_POST['term'];
-
-
-$sqlclasseschecker = "SELECT * FROM class_sections WHERE section_id = '$classsectionactual' AND class_id = '$classid'";
-$resultclasseschecker = mysqli_query($link, $sqlclasseschecker);
-$rowclasseschecker = mysqli_fetch_assoc($resultclasseschecker);
-$row_cntclasseschecker = mysqli_num_rows($resultclasseschecker);
-
-$classsection = $rowclasseschecker['id'];
-
-
-$sqlGetclasses = "SELECT * FROM `classes` WHERE `id`='$classid'";
-$queryGetclasses = mysqli_query($link, $sqlGetclasses);
-$rowGetclasses = mysqli_fetch_assoc($queryGetclasses);
-$countGetclasses = mysqli_num_rows($queryGetclasses);
-
-$sqlGetsection = "SELECT * FROM `sections` WHERE `id`='$classsectionactual'";
-$queryGetsection = mysqli_query($link, $sqlGetsection);
-$rowGetsection = mysqli_fetch_assoc($queryGetsection);
-
-$sqlGetsessions = "SELECT * FROM `sessions` WHERE `id`='$session'";
-$queryGetsessions = mysqli_query($link, $sqlGetsessions);
-$rowGetsessions = mysqli_fetch_assoc($queryGetsessions);
-$countGetsessions = mysqli_num_rows($queryGetsessions);
-
-$sqlGetclass_sections = "SELECT * FROM `class_sections` WHERE `id`='$classsection'";
-$queryGetclass_sections = mysqli_query($link, $sqlGetclass_sections);
-$rowGetclass_sections = mysqli_fetch_assoc($queryGetclass_sections);
-$countGetclass_sections = mysqli_num_rows($queryGetclass_sections);
-
-if ($countGetclass_sections > 0) {
-
-    $sectionnew = $rowGetclass_sections['section_id'];
-
-    $class_id = $rowGetclass_sections['class_id'];
-
-    $sqlgetteachremark = ("SELECT * FROM `staff` INNER JOIN class_teacher ON staff.id=class_teacher.staff_id WHERE class_id = '$classid' AND section_id = '$sectionnew' AND session_id = '$session'");
-    $resultgetteachremark = mysqli_query($link, $sqlgetteachremark);
-    $rowgetteachremark = mysqli_fetch_assoc($resultgetteachremark);
-    $row_cntgetteachremark = mysqli_num_rows($resultgetteachremark);
-
-    if ($row_cntgetteachremark > 0) {
-        $teacherRemark = $rowgetteachremark['surname'] . ' ' . $rowgetteachremark['name'];
-    } else {
-        $teacherRemark = 'N/A';
-    }
-
-    echo '<table class="rotate-table-grid" style="font-size: 13px;">
-                            
-                              
-                    <tr>
-                        <th colspan="2" style="width: 100px;">    
-                            <p style="color: black; margin-top: 20px; margin-left: -5px;"><b>SESSION: ' . $rowGetsessions['session'] . '</b></p>
-                            <p style="color: black; margin-left: -5px;"><b>TERM: ' . $term . '</b></p>
-                            <p style="color: black; margin-left: -5px;"><b>CLASS: ' . $rowGetclasses['class'] . ' ' . $rowGetsection['section'] . '</b></p>
-                            <p style="color: black; margin-left: -5px;"><b>FORM TEACHER: ' . $teacherRemark . '</b></p>
-                        </th>';
-
-    $subjectList = [];
-
-    $sqlsub = ("SELECT subjects.name AS name, subjects.id as id FROM `subject_group_class_sections` INNER JOIN subject_group_subjects ON subject_group_class_sections.subject_group_id=subject_group_subjects.subject_group_id INNER JOIN subjects ON subject_group_subjects.subject_id=subjects.id WHERE subject_group_class_sections.class_section_id = '$classsection' AND subject_group_class_sections.session_id='$session' AND subject_group_subjects.session_id='$session' ORDER BY name ASC");
-    $resultsub = mysqli_query($link, $sqlsub);
-    $rowGetsub = mysqli_fetch_assoc($resultsub);
-    $row_cntsub = mysqli_num_rows($resultsub);
-
-    if ($row_cntsub > 0) {
-
-        do {
-            $subjectList[] = $rowGetsub;
-            $subname = $rowGetsub['name'];
-
-            echo '<th><span><b>' . $subname . '</b></span></th>';
-        } while ($rowGetsub = mysqli_fetch_assoc($resultsub));
-    } else {
-        echo '<tr><td align="center" colspan="15" style="font-size: calc(12px + (18 - 12) * ((100vw - 300px) / (1600 - 300)))"><div class="alert alert-info alert-dismissible mb-2" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">×</span></button>No Result Yet</div></tr></td>';
-    }
-    echo '
-                      <th><span><b>TOTAL SCORE</span></b></th>
-                      <th><span><b>AVERAGE SCORE</span></b></th>
-                      <th><span><b>GRADE</span></b></th>
-                      <th><span><b>REMARK</span></b></th>
-                      </tr>
-                  
-                  <tbody>
-                      <tr>
-                          <th style="width: 20px;"><b>S/N</b></th>
-                            <th style="width: 300px;"><b>NAMES OF STUDENTS</b></th>';
-    $cnt = 0;
-    do {
-        $cnt++;
-        echo '<td> </td>';
-    } while ($row_cntsub > $cnt);
-
-    echo '<td> </td>
-                              <td> </td>
-                              <td> </td>
-                              <td> </td>
-                              
-                        </tr>';
-
-    // 2) CLEANUP: delete stale score rows for this session/class/subject/term where the student is NOT in the current student_session
-    // This removes score rows for students who have left the class/section for this session,
-    // so they won't appear when you query for current class/section.
-    $sqlDeleteStale = "
-            DELETE FROM score
-            WHERE `Session` = '$session'
-                AND ClassID = '$classid'
-                AND Term = '$term'
-                AND SectionID = '$sectionnew'
-                AND StudentID NOT IN (
-                    SELECT student_id FROM student_session
-                    WHERE session_id = '$session' AND class_id = '$classid' AND section_id = '$sectionnew'
-                )
-        ";
-    if (!mysqli_query($link, $sqlDeleteStale)) {
-        echo "cleanup failed: " . mysqli_error($link) . '<br>';
-    }
-
-    $studentsData = []; // Array to store all student data
-
-    $sqlGetstudent_session = "SELECT DISTINCT StudentID,lastname,middlename,firstname,admission_no FROM `score`INNER JOIN students ON score.StudentID=students.id AND `Session`='$session' AND ClassID = '$classid' AND SectionID = '$sectionnew' AND Term = '$term' AND students.is_active = 'yes'";
-    $queryGetstudent_session = mysqli_query($link, $sqlGetstudent_session);
-    $rowGetstudent_session = mysqli_fetch_assoc($queryGetstudent_session);
-    $countGetstudent_session = mysqli_num_rows($queryGetstudent_session);
-
-    if ($countGetstudent_session > 0) {
-        do {
-
-            $id = $rowGetstudent_session['StudentID'];
-
-            // Array to store each subject's score for this student
-            $subjectScores = [];
-
-            // Loop through each subject in the list and get the student's score
-            foreach ($subjectList as $subject) {
-
-                $subid = $subject['id'];
-
-                $sqlgetscore = ("SELECT SUM(`exam` + `ca1` + `ca2` + `ca3` + `ca4` + `ca5` + `ca6` + `ca7` + `ca8` + `ca9` + `ca10`) AS Total FROM `score` WHERE (`exam` !='0' OR `ca1` !='0' OR `ca2` !='0' OR `ca3` !='0' OR `ca4` !='0' OR `ca5` !='0' OR `ca6` !='0' OR `ca7` !='0' OR `ca8` !='0' OR `ca9` !='0' OR `ca10` !='0') AND StudentID = '$id' AND ClassID = '$classid' AND Session = '$session' AND Term = '$term' AND SectionID = '$classsectionactual' AND SubjectID='$subid'");
-                $resultgetscore = mysqli_query($link, $sqlgetscore);
-                $rowgetscore = mysqli_fetch_assoc($resultgetscore);
-                $subjectScore = (!empty($rowgetscore['Total'])) ? $rowgetscore['Total'] : "-";
-                $subjectScores[] = $subjectScore;
-                // $row_cntgetscore = mysqli_num_rows($resultgetscore);
-            }
-
-            $sqlgetscoretotal = ("SELECT SUM(`exam` + `ca1` + `ca2` + `ca3` + `ca4` + `ca5` + `ca6` + `ca7` + `ca8` + `ca9` + `ca10`) AS Total FROM `score` WHERE (`exam` !='0' OR `ca1` !='0' OR `ca2` !='0' OR `ca3` !='0' OR `ca4` !='0' OR `ca5` !='0' OR `ca6` !='0' OR `ca7` !='0' OR `ca8` !='0' OR `ca9` !='0' OR `ca10` !='0') AND StudentID = '$id' AND ClassID = '$classid' AND Session = '$session' AND Term = '$term' AND SubjectID != 0 AND SectionID = '$classsectionactual'");
-            $resultgetscoretotal = mysqli_query($link, $sqlgetscoretotal);
-            $rowgetscoretotal = mysqli_fetch_assoc($resultgetscoretotal);
-            $totalScore = (!empty($rowgetscoretotal['Total'])) ? $rowgetscoretotal['Total'] : 0;
-
-            $sqlgetscoreAVG = ("SELECT AVG(`exam` + `ca1` + `ca2` + `ca3` + `ca4` + `ca5` + `ca6` + `ca7` + `ca8` + `ca9` + `ca10`) AS Total FROM `score` WHERE (`exam` !='0' OR `ca1` !='0' OR `ca2` !='0' OR `ca3` !='0' OR `ca4` !='0' OR `ca5` !='0' OR `ca6` !='0' OR `ca7` !='0' OR `ca8` !='0' OR `ca9` !='0' OR `ca10` !='0') AND StudentID = '$id' AND ClassID = '$classid' AND Session = '$session' AND Term = '$term' AND SubjectID != 0 AND SectionID = '$classsectionactual'");
-            $resultgetscoreAVG = mysqli_query($link, $sqlgetscoreAVG);
-            $rowgetscoreAVG = mysqli_fetch_assoc($resultgetscoreAVG);
-            $averageScore = (!empty($rowgetscoreAVG['Total'])) ? $rowgetscoreAVG['Total'] : 0;
-
-            // Get grade and remark based on the average score
-            $gradeRow = null;
-            if ($averageScore != 0) {
-                $sqlgetgradstuc = "SELECT * 
-                FROM `gradingstructure` 
-                INNER JOIN assigngradingtclass 
-                    ON gradingstructure.GradingTitle = assigngradingtclass.GradingTitle 
-                WHERE $averageScore >= RangeStart 
-                    AND $averageScore <= RangeEnd 
-                    AND ClassID = '$classid'";
-                $resultgetgradstuc = mysqli_query($link, $sqlgetgradstuc);
-                $gradeRow = mysqli_fetch_assoc($resultgetgradstuc);
-            }
-
-            // Store all data for this student
-            $studentsData[] = [
-                'student'        => $rowGetstudent_session,
-                'subjectScores'  => $subjectScores,
-                'totalScore'     => $totalScore,
-                'averageScore'   => $averageScore,
-                'averageDisplay' => format_broadsheet_average($averageScore, $gradeRow),
-                'grade'          => $gradeRow['Grade'] ?? 'NA',
-                'remark'         => $gradeRow['Remark'] ?? 'NA'
-            ];
-        } while ($rowGetstudent_session = mysqli_fetch_assoc($queryGetstudent_session));
-    }
-
-    // Sort the studentsData array by averageScore in descending order
-    usort($studentsData, function ($a, $b) {
-        return $b['averageScore'] <=> $a['averageScore'];
-    });
-
-    // Output the sorted data
-    $count = 1;
-
-    foreach ($studentsData as $data) {
-        $student = $data['student'];
-
-        echo '<tr>
-                                
-                            <th><b>' . $count++ . '</b></th>
-                                
-                            <td><b>' . $student['lastname'] . ' ' . $student['middlename'] . ' ' . $student['firstname'] . ' (' . $student['admission_no'] . ')</b></td>';
-
-        // Display each subject's score
-        foreach ($data['subjectScores'] as $score) {
-            echo '<td><b>' . $score . '</b></td>';
-        }
-
-        // Display the total score
-        echo '<td><b>' . $data['totalScore'] . '</b></td>';
-
-        echo '<td><b>' . $data['averageDisplay'] . '</b></td>';
-
-        // Display grade and remark
-        echo '<td><b>' . $data['grade'] . '</b></td>';
-        echo '<td><b>' . $data['remark'] . '</b></td>';
-        echo '</tr>';
-    }
-    if (empty($studentsData)) {
-        echo '<tr><td colspan="10"><b>No students found.</b></td></tr>';
-    }
-    echo '</tbody>
-                </table>';
-} else {
-    echo 'Class Section Not Found';
+if (min($classId, $sectionId, $sessionId) <= 0 || !in_array($term, ['1st', '2nd', '3rd'], true)) {
+    http_response_code(422);
+    echo 'Select a session, term, class and section.';
+    return;
 }
+
+$section = mysqli_fetch_assoc(mysqli_query($link, "SELECT c.class, sec.section, ses.session
+    FROM class_sections cs
+    INNER JOIN classes c ON c.id = cs.class_id
+    INNER JOIN sections sec ON sec.id = cs.section_id
+    INNER JOIN sessions ses ON ses.id = $sessionId
+    WHERE cs.class_id = $classId AND cs.section_id = $sectionId LIMIT 1"));
+if (!$section) {
+    echo 'Class Section Not Found';
+    return;
+}
+
+$subjects = mysqli_fetch_all(mysqli_query($link, result_assigned_subject_list_sql($classId, $sectionId, $sessionId)), MYSQLI_ASSOC);
+if (!$subjects) {
+    echo '<div class="alert alert-info">No subjects assigned for this class and session.</div>';
+    return;
+}
+$teacher = mysqli_fetch_assoc(mysqli_query($link, "SELECT st.surname, st.name
+    FROM staff st INNER JOIN class_teacher ct ON ct.staff_id = st.id
+    WHERE ct.class_id = $classId AND ct.section_id = $sectionId AND ct.session_id = $sessionId
+    ORDER BY ct.id DESC LIMIT 1"));
+$teacherName = $teacher ? $teacher['surname'] . ' ' . $teacher['name'] : 'N/A';
+
+// Read scores once and use the displayed subjects as the basis for totals and grades.
+$subjectIds = implode(', ', array_map('intval', array_column($subjects, 'id')));
+$score = promotion_score_expression('r');
+$rows = mysqli_query($link, "SELECT s.id, s.lastname, s.middlename, s.firstname, s.admission_no,
+    r.SubjectID AS subject_id, SUM($score) AS subject_score
+    FROM score r
+    INNER JOIN students s ON s.id = r.StudentID AND s.is_active = 'yes'
+    WHERE r.ClassID = $classId AND r.SectionID = $sectionId AND r.Session = '$sessionId' AND r.Term = '$term'
+      AND r.SubjectID IN ($subjectIds)
+      AND EXISTS (
+          SELECT 1 FROM student_session ss WHERE ss.student_id = s.id
+            AND ss.session_id = $sessionId AND ss.class_id = $classId AND ss.section_id = $sectionId
+      )
+    GROUP BY s.id, s.lastname, s.middlename, s.firstname, s.admission_no, r.SubjectID
+    ORDER BY s.id, r.SubjectID");
+
+$students = [];
+while ($row = mysqli_fetch_assoc($rows)) {
+    $id = $row['id'];
+    if (!isset($students[$id])) {
+        $students[$id] = ['student' => $row, 'scores' => []];
+    }
+    // Legacy zero-only rows are placeholders on this report.
+    if ((float) $row['subject_score'] !== 0.0) {
+        $students[$id]['scores'][$row['subject_id']] = (float) $row['subject_score'];
+    }
+}
+
+foreach ($students as &$entry) {
+    $entry['total'] = array_sum($entry['scores']);
+    $entry['average'] = $entry['scores'] ? $entry['total'] / count($entry['scores']) : 0;
+}
+unset($entry);
+usort($students, static function ($left, $right) {
+    return $right['average'] <=> $left['average'];
+});
+$gradeBands = get_result_grading_rows($link, $classId, 'term');
+?>
+<table class="rotate-table-grid" style="font-size: 13px;">
+    <tr>
+        <th colspan="2" style="width: 100px;">
+            <p style="color: black; margin-top: 20px; margin-left: -5px;"><b>SESSION: <?= htmlspecialchars($section['session']) ?></b></p>
+            <p style="color: black; margin-left: -5px;"><b>TERM: <?= htmlspecialchars($term) ?></b></p>
+            <p style="color: black; margin-left: -5px;"><b>CLASS: <?= htmlspecialchars($section['class'] . ' ' . $section['section']) ?></b></p>
+            <p style="color: black; margin-left: -5px;"><b>FORM TEACHER: <?= htmlspecialchars($teacherName) ?></b></p>
+        </th>
+        <?php foreach ($subjects as $subject): ?>
+            <th><span><b><?= htmlspecialchars($subject['name']) ?></b></span></th>
+        <?php endforeach; ?>
+        <th><span><b>TOTAL SCORE</b></span></th>
+        <th><span><b>AVERAGE SCORE</b></span></th>
+        <th><span><b>GRADE</b></span></th>
+        <th><span><b>REMARK</b></span></th>
+    </tr>
+    <tbody>
+        <tr>
+            <th style="width: 20px;"><b>S/N</b></th>
+            <th style="width: 300px;"><b>NAMES OF STUDENTS</b></th>
+            <?php for ($i = 0; $i < count($subjects) + 4; $i++): ?>
+                <td> </td>
+            <?php endfor; ?>
+        </tr>
+        <?php foreach ($students as $index => $entry):
+            $student = $entry['student'];
+            $grade = null;
+            if ($entry['scores']) {
+                foreach ($gradeBands as $band) {
+                    if ($entry['average'] >= $band['RangeStart'] && $entry['average'] <= $band['RangeEnd']) {
+                        $grade = $band;
+                        break;
+                    }
+                }
+            }
+            ?>
+            <tr>
+                <th><b><?= $index + 1 ?></b></th>
+                <td><b><?= htmlspecialchars(trim($student['lastname'] . ' ' . $student['middlename'] . ' ' . $student['firstname']) . ' (' . $student['admission_no'] . ')') ?></b></td>
+                <?php foreach ($subjects as $subject): ?>
+                    <td><b><?= $entry['scores'][$subject['id']] ?? '-' ?></b></td>
+                <?php endforeach; ?>
+                <td><b><?= $entry['total'] ?></b></td>
+                <td><b><?= format_broadsheet_average($entry['average'], $grade) ?></b></td>
+                <td><b><?= htmlspecialchars($grade['Grade'] ?? 'NA') ?></b></td>
+                <td><b><?= htmlspecialchars($grade['Remark'] ?? 'NA') ?></b></td>
+            </tr>
+        <?php endforeach; ?>
+        <?php if (!$students): ?>
+            <tr><td colspan="<?= count($subjects) + 6 ?>"><b>No students found.</b></td></tr>
+        <?php endif; ?>
+    </tbody>
+</table>
