@@ -1,66 +1,40 @@
 <?php
 include('../database/config.php');
+require_once __DIR__ . '/../helper/promotion_helper.php';
 
-$actualclasssection = $_POST['actualclasssection'];
+$sectionId = (int) ($_POST['actualclasssection'] ?? 0);
+$classId = (int) ($_POST['classid'] ?? 0);
+$sessionId = (int) ($_POST['session'] ?? 0);
+$staffId = (int) ($_POST['staffid'] ?? 0);
 
-$classid = $_POST['classid'];
+$classSection = mysqli_fetch_assoc(mysqli_query($link, "SELECT id FROM class_sections
+    WHERE section_id = $sectionId AND class_id = $classId LIMIT 1"));
+$role = mysqli_fetch_assoc(mysqli_query($link, "SELECT roles.name FROM staff_roles
+    INNER JOIN roles ON staff_roles.role_id = roles.id WHERE staff_roles.staff_id = $staffId LIMIT 1"));
 
-$session = $_POST['session'];
-
-$term = $_POST['term'];
-
-$staffid = $_POST['staffid'];
-
-$sqlclasseschecker = "SELECT * FROM class_sections WHERE section_id = '$actualclasssection' AND class_id = '$classid'";
-$resultclasseschecker = mysqli_query($link, $sqlclasseschecker);
-$rowclasseschecker = mysqli_fetch_assoc($resultclasseschecker);
-$row_cntclasseschecker = mysqli_num_rows($resultclasseschecker);
-
-$classsection = $rowclasseschecker['id'];
-
-$sqlstaffcheck = "SELECT * FROM `staff_roles` INNER JOIN roles ON staff_roles.role_id=roles.id WHERE staff_roles.staff_id='$staffid'";
-$resultstaffcheck = mysqli_query($link, $sqlstaffcheck);
-$rowstaffcheck = mysqli_fetch_assoc($resultstaffcheck);
-$row_cntstaffcheck = mysqli_num_rows($resultstaffcheck);
-
-if ($row_cntstaffcheck > 0) {
-    echo '<option value="0">Subject</option>';
-
-    if ($rowstaffcheck['name'] == 'Teacher') {
-        $sqlclasses = "SELECT subjects.name AS subjectsname,subjects.id AS subjectsid FROM `subjecttables` INNER JOIN subject_group_subjects ON subjecttables.subject_group_subject_id=subject_group_subjects.id INNER JOIN subjects ON subject_group_subjects.subject_id=subjects.id WHERE subjecttables.staff_id = '$staffid' AND subjecttables.class_id = '$classid' AND subjecttables.section_id = '$actualclasssection' AND subject_group_subjects.session_id = '$session'";
-        $resultclasses = mysqli_query($link, $sqlclasses);
-        $rowclasses = mysqli_fetch_assoc($resultclasses);
-        $row_cntclasses = mysqli_num_rows($resultclasses);
-
-        if ($row_cntclasses > 0) {
-            do {
-
-                echo '<option value="' . $rowclasses['subjectsid'] . '" data-id="' . $classsection . '">' . $rowclasses['subjectsname'] . '</option>';
-            } while ($rowclasses = mysqli_fetch_assoc($resultclasses));
-        } else {
-            echo '<option value="0">No Records Found</option>';
-        }
-    } else {
-        $sqlsubjects = "SELECT subjects.name AS subjectsname,subjects.id AS subjectsid 
-            FROM `subject_group_class_sections` 
-            INNER JOIN subject_group_subjects ON subject_group_class_sections.subject_group_id=subject_group_subjects.subject_group_id AND subject_group_subjects.session_id = '$session'
-            INNER JOIN subjects ON subject_group_subjects.subject_id=subjects.id 
-            WHERE subject_group_class_sections.class_section_id='$classsection' ORDER BY subjects.name ASC";
-        $resultsubjects = mysqli_query($link, $sqlsubjects);
-        $rowsubjects = mysqli_fetch_assoc($resultsubjects);
-        $row_cntsubjects = mysqli_num_rows($resultsubjects);
-
-        if ($row_cntsubjects > 0) {
-
-            do {
-
-                echo '<option value="' . $rowsubjects['subjectsid'] . '" data-id="' . $classsection . '">' . $rowsubjects['subjectsname'] . '</option>';
-            } while ($rowsubjects = mysqli_fetch_assoc($resultsubjects));
-        } else {
-            echo '<option value="0">No Records Found</option>';
-        }
-    }
-} else {
-
+if (!$classSection || !$role) {
     echo '<option value="0">No Records Found</option>';
+    return;
+}
+
+$assigned = result_assigned_subject_condition($classId, $sectionId, $sessionId, 'subjects.id');
+if ($role['name'] === 'Teacher') {
+    // A replacement group uses new mapping IDs. Keep timetable access for the same subject in this class and session.
+    $assigned .= " AND EXISTS (
+        SELECT 1 FROM subjecttables timetable
+        INNER JOIN subject_group_subjects scheduled_subject ON scheduled_subject.id = timetable.subject_group_subject_id
+        WHERE timetable.staff_id = $staffId AND timetable.class_id = $classId AND timetable.section_id = $sectionId
+          AND (timetable.session_id = $sessionId OR timetable.session_id IS NULL)
+          AND scheduled_subject.session_id = $sessionId AND scheduled_subject.subject_id = subjects.id
+    )";
+}
+
+$subjects = mysqli_query($link, "SELECT subjects.id, subjects.name FROM subjects WHERE $assigned ORDER BY subjects.name, subjects.id");
+echo '<option value="0">Subject</option>';
+if (mysqli_num_rows($subjects) === 0) {
+    echo '<option value="0">No Records Found</option>';
+}
+while ($subject = mysqli_fetch_assoc($subjects)) {
+    echo '<option value="' . (int) $subject['id'] . '" data-id="' . (int) $classSection['id'] . '">'
+        . htmlspecialchars($subject['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</option>';
 }

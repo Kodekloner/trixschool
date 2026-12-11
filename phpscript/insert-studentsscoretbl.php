@@ -14,6 +14,12 @@ if (min($class_id, $section_id, $session_id, $subject_id) <= 0 || !in_array($ter
 
 try {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $assigned = result_assigned_subject_condition($class_id, $section_id, $session_id, (string) $subject_id);
+    if ($link->query("SELECT 1 WHERE $assigned")->num_rows === 0) {
+        http_response_code(422);
+        exit('This subject is no longer assigned to the selected class and arm. Reload the subject list.');
+    }
+
     $track_unentered = Standard_score::hasUnenteredComponents($link);
     $students = $link->prepare(
         'SELECT DISTINCT ss.student_id FROM student_session ss INNER JOIN students s ON s.id = ss.student_id

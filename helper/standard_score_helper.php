@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/promotion_helper.php';
+
 final class Standard_score
 {
     const COMPONENTS = array('ca1', 'ca2', 'ca3', 'ca4', 'ca5', 'ca6', 'ca7', 'ca8', 'ca9', 'ca10', 'exam');
@@ -98,6 +100,12 @@ final class Standard_score
             if (!$row) {
                 $link->rollback();
                 return array('status' => 404, 'message' => 'The score row was not found. Reload the student list.');
+            }
+
+            $assigned = result_assigned_subject_condition($row['ClassID'], $row['SectionID'], $session, (string) (int) $row['SubjectID']);
+            if ($link->query("SELECT 1 WHERE $assigned")->num_rows === 0) {
+                $link->rollback();
+                return array('status' => 422, 'message' => 'This subject is no longer assigned. Reload the subject list.');
             }
 
             $row[$component] = $score;

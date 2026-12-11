@@ -1,5 +1,6 @@
 <?php
 include('../database/config.php');
+require_once __DIR__ . '/../helper/promotion_helper.php';
 
 $class_id = mysqli_real_escape_string($link, $_POST['class_id']);
 $section_id = mysqli_real_escape_string($link, $_POST['section_id']);
@@ -13,18 +14,8 @@ if (mysqli_num_rows($res_cs) == 0) {
 	echo "No class section found.";
 	exit;
 }
-$row_cs = mysqli_fetch_assoc($res_cs);
-$class_section_id = $row_cs['id'];
-
 // Get all subjects for this class section in the given session
-$sql_sub = "SELECT sub.id, sub.name
-            FROM subject_group_class_sections sgcs
-            INNER JOIN subject_group_subjects sgs ON sgcs.subject_group_id = sgs.subject_group_id
-            INNER JOIN subjects sub ON sgs.subject_id = sub.id
-            WHERE sgcs.class_section_id = '$class_section_id'
-            AND sgcs.session_id = '$session_id'
-            AND sgs.session_id = '$session_id'
-            ORDER BY sub.name";
+$sql_sub = result_assigned_subject_list_sql($class_id, $section_id, $session_id);
 $res_sub = mysqli_query($link, $sql_sub);
 
 // Load existing settings if any

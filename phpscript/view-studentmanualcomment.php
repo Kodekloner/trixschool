@@ -22,6 +22,8 @@ if ($classsectionactual <= 0 || $classid <= 0 || $session <= 0
     return;
 }
 
+$assignedSubjects = result_assigned_subject_condition($classid, $classsectionactual, $session);
+
 // --- Get the class section mapping ---
 $sqlclasseschecker = "SELECT * FROM class_sections WHERE section_id = '$classsectionactual' AND class_id = '$classid'";
 $resultclasseschecker = mysqli_query($link, $sqlclasseschecker);
@@ -325,7 +327,7 @@ if ($countGetstudent_session > 0) {
                              AND Session = '$session'
                              AND Term = '$term'
                              AND SectionID = '$classsectionactual'
-                             AND SubjectID != 0
+                             AND $assignedSubjects
                              AND (" . implode(' != 0 OR ', $sumCols) . " != 0)";
             $resultMidterm = mysqli_query($link, $sqlMidterm);
             $rowMid = mysqli_fetch_assoc($resultMidterm);
@@ -372,7 +374,7 @@ if ($countGetstudent_session > 0) {
                                 AND Session = '$session' 
                                 AND Term = '$term' 
                                 AND SectionID = '$classsectionactual' 
-                                AND SubjectID != 0
+                                AND $assignedSubjects
                                 AND (Exam != 0 OR CA1 != 0 OR CA2 != 0 OR CA3 != 0 OR CA4 != 0 OR CA5 != 0 OR CA6 != 0 OR CA7 != 0 OR CA8 != 0 OR CA9 != 0 OR CA10 != 0)";
                 $resultgetsubscore = mysqli_query($link, $sqlgetsubscore);
                 $rowsubj = mysqli_fetch_assoc($resultgetsubscore);
@@ -385,7 +387,7 @@ if ($countGetstudent_session > 0) {
                                 AND Session = '$session' 
                                 AND Term = '$term' 
                                 AND SectionID = '$classsectionactual' 
-                                AND SubjectID != 0
+                                AND $assignedSubjects
                                 AND (Exam != 0 OR CA1 != 0 OR CA2 != 0 OR CA3 != 0 OR CA4 != 0 OR CA5 != 0 OR CA6 != 0 OR CA7 != 0 OR CA8 != 0 OR CA9 != 0 OR CA10 != 0)";
                 $resultgettotalgrade = mysqli_query($link, $sqlgettotalgrade);
                 $rowgettotalgrade = mysqli_fetch_assoc($resultgettotalgrade);
