@@ -7,7 +7,7 @@ $staffid = $_POST['staffid'];
 
 $rolefirst = $_POST['rolefirst'];
 
-$sqlstaffcheck = "SELECT * FROM `staff_roles` INNER JOIN roles ON staff_roles.role_id=roles.id WHERE staff_roles.staff_id='$staffid'";
+$sqlstaffcheck = "SELECT roles.name FROM `staff_roles` INNER JOIN roles ON staff_roles.role_id=roles.id WHERE staff_roles.staff_id='$staffid' ORDER BY staff_roles.id LIMIT 1";
 $resultstaffcheck = mysqli_query($link, $sqlstaffcheck);
 $rowstaffcheck = mysqli_fetch_assoc($resultstaffcheck);
 $row_cntstaffcheck = mysqli_num_rows($resultstaffcheck);

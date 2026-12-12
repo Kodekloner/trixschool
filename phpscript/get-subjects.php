@@ -10,7 +10,8 @@ $staffId = (int) ($_POST['staffid'] ?? 0);
 $classSection = mysqli_fetch_assoc(mysqli_query($link, "SELECT id FROM class_sections
     WHERE section_id = $sectionId AND class_id = $classId LIMIT 1"));
 $role = mysqli_fetch_assoc(mysqli_query($link, "SELECT roles.name FROM staff_roles
-    INNER JOIN roles ON staff_roles.role_id = roles.id WHERE staff_roles.staff_id = $staffId LIMIT 1"));
+    INNER JOIN roles ON staff_roles.role_id = roles.id WHERE staff_roles.staff_id = $staffId
+    ORDER BY staff_roles.id LIMIT 1"));
 
 if (!$classSection || !$role) {
     echo '<option value="0">No Records Found</option>';

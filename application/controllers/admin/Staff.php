@@ -689,6 +689,11 @@ class Staff extends Admin_Controller
             if ($insert) {
 
                 $insert_id = $this->staff_model->batchInsert($data_insert, $role_array, $leave_array, $data_setting);
+                if (!$insert_id) {
+                    $this->session->set_flashdata('msg', '<div class="alert alert-danger">The staff profile could not be saved. Check the staff ID and role, then try again.</div>');
+                    redirect('admin/staff/create');
+                    return;
+                }
                 $staff_id  = $insert_id;
                 if (!empty($custom_value_array)) {
                     $this->customfield_model->insertRecord($custom_value_array, $insert_id);
@@ -778,10 +783,9 @@ class Staff extends Admin_Controller
 
                 redirect('admin/staff');
             } else {
-                $data['error_message'] = 'Admission No ' . $admission_no . ' already exists';
-                $this->load->view('layout/header', $data);
-                $this->load->view('admin/staff/staffcreate', $data);
-                $this->load->view('layout/footer', $data);
+                $this->session->set_flashdata('msg', '<div class="alert alert-danger">The generated staff ID already exists. Review the staff ID settings, then try again.</div>');
+                redirect('admin/staff/create');
+                return;
             }
         }
 
@@ -1188,13 +1192,21 @@ class Staff extends Admin_Controller
             if (!$this->sch_setting_detail->staffid_auto_insert) {
                 $data1['employee_id'] = $employee_id;
             }
-            $insert_id = $this->staff_model->add($data1);
-
             $role_id = $this->input->post("role");
-
             $role_data = array('staff_id' => $id, 'role_id' => $role_id);
-
-            $this->staff_model->update_role($role_data);
+            $this->db->trans_start();
+            $insert_id = $this->staff_model->add($data1);
+            if (!$insert_id || !$this->staff_model->update_role($role_data)) {
+                $this->db->trans_rollback();
+                $insert_id = false;
+            } elseif (!$this->db->trans_complete()) {
+                $insert_id = false;
+            }
+            if (!$insert_id) {
+                $this->session->set_flashdata('msg', '<div class="alert alert-danger">The staff changes could not be saved. Try again.</div>');
+                redirect('admin/staff/edit/' . (int) $id);
+                return;
+            }
 
             $leave_type = $this->input->post("leave_type_id");
 
@@ -1566,7 +1578,7 @@ class Staff extends Admin_Controller
                         foreach ($result as $r_key => $r_value) {
 
                             $check_exists      = $this->staff_model->import_check_data_exists($result[$r_key]['name'], $result[$r_key]['employee_id']);
-                            $check_emailexists = $this->staff_model->import_check_email_exists($result[$r_key]['name'], $result[$r_key]['employee_id']);
+                            $check_emailexists = $this->staff_model->import_check_email_exists($result[$r_key]['email']);
 
                             if ($check_exists == 0 && $check_emailexists == 0) {
 
@@ -1623,8 +1635,8 @@ class Staff extends Admin_Controller
                                     $teacher_login_detail = array('id' => $staff_id, 'credential_for' => 'staff', 'username' => $result[$r_key]['email'], 'password' => $password, 'contact_no' => $result[$r_key]['contact_no'], 'email' => $result[$r_key]['email']);
 
                                     $this->mailsmsconf->mailsms('login_credential', $teacher_login_detail);
+                                    $rowcount++;
                                 }
-                                $rowcount++;
                             }
                         } ///Result loop
                     } //Not emprty l

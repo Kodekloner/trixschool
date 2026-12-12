@@ -101,7 +101,7 @@
                                             <option value="0">Class</option>
                                             <?php
 
-                                            $sqlstaffcheck = "SELECT * FROM `staff_roles` INNER JOIN roles ON staff_roles.role_id=roles.id WHERE staff_roles.staff_id='$id'";
+                                            $sqlstaffcheck = "SELECT roles.name FROM `staff_roles` INNER JOIN roles ON staff_roles.role_id=roles.id WHERE staff_roles.staff_id='$id' ORDER BY staff_roles.id LIMIT 1";
                                             $resultstaffcheck = mysqli_query($link, $sqlstaffcheck);
                                             $rowstaffcheck = mysqli_fetch_assoc($resultstaffcheck);
                                             $row_cntstaffcheck = mysqli_num_rows($resultstaffcheck);
