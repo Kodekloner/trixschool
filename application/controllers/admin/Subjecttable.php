@@ -108,7 +108,7 @@ class Subjecttable extends Admin_Controller
         $days              = $this->customlib->getDaysname();
 
         foreach ($days as $day_key => $day_value) {
-            $data['timetable'][$day_value] = $this->subjecttable_model->getByStaffandDay($staff_id, $day_key);
+            $data['timetable'][$day_value] = $this->subjecttimetable_model->getByStaffandDay($staff_id, $day_key);
         }
 
         $this->load->view('layout/header', $data);

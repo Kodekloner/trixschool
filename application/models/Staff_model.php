@@ -526,6 +526,9 @@ class Staff_model extends MY_Model
 
     private function staff_directory_query($role = null)
     {
+        // The custom-field model runs a query on this same builder, so load fields first.
+        $customFields = $this->customfield_model->get_custom_fields('staff', 1);
+
         $this->db->select('staff.*, staff_designation.designation, department.department_name AS department, roles.name AS user_type')
             ->from('staff')
             ->join('staff_designation', 'staff_designation.id = staff.designation', 'left')
@@ -533,7 +536,7 @@ class Staff_model extends MY_Model
             ->join('staff_roles', $this->staff_role_join_condition($role), 'left', false)
             ->join('roles', 'roles.id = staff_roles.role_id', 'left');
 
-        foreach ($this->customfield_model->get_custom_fields('staff', 1) as $field) {
+        foreach ($customFields as $field) {
             $fieldId = (int) $field->id;
             $alias = 'staff_custom_' . $fieldId;
             $name = str_replace(chr(96), str_repeat(chr(96), 2), $field->name);
