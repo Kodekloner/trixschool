@@ -11,7 +11,7 @@ class Staff_model extends MY_Model
     public function get($id = null)
     {
 
-        $this->db->select('staff.*,languages.language,roles.name as user_type,roles.id as role_id')->from('staff')->join("staff_roles", "staff_roles.staff_id = staff.id", "left")->join("roles", "staff_roles.role_id = roles.id", "left")->join("languages", "languages.id = staff.lang_id", "left");
+        $this->db->select('staff.*,languages.language,roles.name as user_type,roles.id as role_id')->from('staff')->join('staff_roles', $this->staff_role_join_condition(), 'left', false)->join("roles", "staff_roles.role_id = roles.id", "left")->join("languages", "languages.id = staff.lang_id", "left");
 
         if ($id != null) {
             $this->db->where('staff.id', $id);
@@ -180,16 +180,7 @@ class Staff_model extends MY_Model
         }
         //======================Code End==============================
 
-        $this->db->trans_complete(); # Completing transaction
-        /*Optional*/
-
-        if ($this->db->trans_status() === false) {
-            # Something went wrong.
-            $this->db->trans_rollback();
-            return false;
-        } else {
-            return $id;
-        }
+        return $this->db->trans_complete() ? $id : false;
     }
 
     public function update($data)
@@ -239,20 +230,25 @@ class Staff_model extends MY_Model
 
     public function batchInsert($data, $roles = array(), $leave_array = array(), $data_setting = array())
     {
-        // Start a database transaction
-        $this->db->trans_start();
-        $this->db->trans_strict(false); // Allows the transaction to complete even if some errors occur
+        if (empty($roles['role_id']) || !$this->db->trans_start()) {
+            return false;
+        }
+        if (!$this->db->insert('staff', $data)) {
+            $this->db->trans_complete();
+            return false;
+        }
+        $staff_id = (int) $this->db->insert_id();
+        if ($staff_id <= 0) {
+            $this->db->trans_rollback();
+            return false;
+        }
 
-        // Insert the main staff record into the "staff" table
-        $this->db->insert('staff', $data);
-        // Retrieve the auto-generated ID for the inserted staff record
-        $staff_id          = $this->db->insert_id();
-
-        // Associate the newly generated staff ID with the roles data
+        // An imported database can have role links for a staff ID that is being used again.
+        // This staff row has just been created, so its role must come from this request.
+        $this->db->where('staff_id', $staff_id)->delete('staff_roles');
         $roles['staff_id'] = $staff_id;
-        // Insert the role into the "staff_roles" table using batch insert
-        $this->db->insert_batch('staff_roles', array($roles));
-        // If data_setting is provided, check conditions and update settings accordingly
+        $this->db->insert('staff_roles', $roles);
+
         if (!empty($data_setting)) {
             if ($data_setting['staffid_auto_insert']) {
                 if ($data_setting['staffid_update_status'] == 0) {
@@ -272,20 +268,7 @@ class Staff_model extends MY_Model
             // Batch insert the leave details into "staff_leave_details" table
             $this->db->insert_batch('staff_leave_details', $leave_array);
         }
-        // Complete the transaction (this doesn't commit yet, it only ends the transaction block)
-        $this->db->trans_complete();
-
-        // Check the status of the transaction
-        if ($this->db->trans_status() === false) {
-            // If any error occurred, roll back all changes
-            $this->db->trans_rollback();
-            return false;
-        } else {
-            // If all queries succeeded, commit the transaction
-            $this->db->trans_commit();
-            // Return the inserted staff ID for further reference
-            return $staff_id;
-        }
+        return $this->db->trans_complete() ? $staff_id : false;
     }
 
     public function adddoc($data)
@@ -302,26 +285,16 @@ class Staff_model extends MY_Model
 
     public function remove($id)
     {
-
+        $id = (int) $id;
         $this->db->trans_start();
-        $this->db->trans_strict(false);
-        $sql   = "DELETE FROM custom_field_values WHERE id IN (select * from (SELECT t2.id as `id` FROM `custom_fields` INNER JOIN custom_field_values as t2 on t2.custom_field_id=custom_fields.id WHERE custom_fields.belong_to='staff' and t2.belong_table_id IN (" . $id . ")) as m2)";
-        $query = $this->db->query($sql);
+        $sql = "DELETE FROM custom_field_values WHERE id IN (select * from (SELECT t2.id as `id` FROM `custom_fields` INNER JOIN custom_field_values as t2 on t2.custom_field_id=custom_fields.id WHERE custom_fields.belong_to='staff' and t2.belong_table_id IN (" . $id . ")) as m2)";
+        $this->db->query($sql);
 
         $this->db->where('id', $id);
         $this->db->delete('staff');
+        $this->db->where('staff_id', $id)->delete('staff_roles');
 
-        $this->db->trans_complete();
-
-        if ($this->db->trans_status() === false) {
-
-            $this->db->trans_rollback();
-            return false;
-        } else {
-
-            $this->db->trans_commit();
-            return $staff_id;
-        }
+        return $this->db->trans_complete();
     }
 
     public function add_staff_leave_details($data2)
@@ -427,8 +400,12 @@ class Staff_model extends MY_Model
         }
     }
 
-    public function import_check_email_exists($name, $id)
+    public function import_check_email_exists($email)
     {
+        $email = trim((string) $email);
+        if ($email === '') {
+            return 0;
+        }
         $this->db->where('email', $email);
         $query = $this->db->get('staff');
         if ($query->num_rows() > 0) {
@@ -536,51 +513,66 @@ class Staff_model extends MY_Model
         return $query->result_array();
     }
 
+    private function staff_role_join_condition($role = null)
+    {
+        $roleFilter = $role === null ? '' : ' AND assigned_role.role_id = ' . (int) $role;
+        return "staff_roles.id = (
+            SELECT MIN(assigned_role.id)
+            FROM staff_roles assigned_role
+            INNER JOIN roles valid_role ON valid_role.id = assigned_role.role_id
+            WHERE assigned_role.staff_id = staff.id$roleFilter
+        )";
+    }
+
+    private function staff_directory_query($role = null)
+    {
+        $this->db->select('staff.*, staff_designation.designation, department.department_name AS department, roles.name AS user_type')
+            ->from('staff')
+            ->join('staff_designation', 'staff_designation.id = staff.designation', 'left')
+            ->join('department', 'department.id = staff.department', 'left')
+            ->join('staff_roles', $this->staff_role_join_condition($role), 'left', false)
+            ->join('roles', 'roles.id = staff_roles.role_id', 'left');
+
+        foreach ($this->customfield_model->get_custom_fields('staff', 1) as $field) {
+            $fieldId = (int) $field->id;
+            $alias = 'staff_custom_' . $fieldId;
+            $name = str_replace(chr(96), str_repeat(chr(96), 2), $field->name);
+            $this->db->select("$alias.field_value AS " . chr(96) . $name . chr(96), false)
+                ->join("custom_field_values $alias", "$alias.id = (
+                    SELECT MAX(field_value_row.id) FROM custom_field_values field_value_row
+                    WHERE field_value_row.belong_table_id = staff.id AND field_value_row.custom_field_id = $fieldId
+                )", 'left', false);
+        }
+    }
+
     public function getEmployee($role, $active = 1, $class_id = null)
     {
-        $i             = 1;
-        $custom_fields = $this->customfield_model->get_custom_fields('staff', 1);
-
-        $field_k_array = array();
-        $join_array    = "";
-        if (!empty($custom_fields)) {
-            foreach ($custom_fields as $custom_fields_key => $custom_fields_value) {
-                $tb_counter = "table_custom_" . $i;
-                array_push($field_k_array, '`table_custom_' . $i . '`.`field_value` as `' . $custom_fields_value->name . '`');
-                $this->db->join('custom_field_values as ' . $tb_counter, 'staff.id = ' . $tb_counter . '.belong_table_id AND ' . $tb_counter . '.custom_field_id = ' . $custom_fields_value->id, 'left');
-
-                $i++;
-            }
+        $role = ($role === '' || $role === null) ? null : (int) $role;
+        $this->staff_directory_query($role);
+        $this->db->where('staff.is_active', (int) $active);
+        if ($role !== null) {
+            $this->db->where('roles.id', $role);
+        }
+        if ($class_id !== '' && $class_id !== null) {
+            $classId = (int) $class_id;
+            $this->db->where("EXISTS (SELECT 1 FROM class_teacher
+                WHERE class_teacher.staff_id = staff.id AND class_teacher.class_id = $classId)", null, false);
         }
 
-
-        $field_var = count($field_k_array) > 0 ? "," . implode(',', $field_k_array) : "";
-
-        $this->db->select("staff.*,staff_designation.designation,department.department_name as department,roles.name as user_type" . $field_var)->from('staff');
-        $this->db->join('staff_designation', "staff_designation.id = staff.designation", "left");
-        $this->db->join('staff_roles', "staff_roles.staff_id = staff.id", "left");
-        $this->db->join('roles', "roles.id = staff_roles.role_id", "left");
-        $this->db->join('department', "department.id = staff.department", "left");
-
-        if ($class_id != "") {
-            $this->db->join('class_teacher', 'staff.id=class_teacher.staff_id', 'left');
-            $this->db->or_where('class_teacher.class_id', $student_current_class->class_id);
-        }
-        $this->db->where("staff.is_active", $active);
-        if ($role != "") {
-            $this->db->where("roles.id", $role);
-        }
-        $query = $this->db->get();
-
-        return $query->result_array();
+        return $this->db->order_by('staff.id')->get()->result_array();
     }
 
     public function getEmployeeByRoleID($role, $active = 1)
     {
-
-        $query = $this->db->select("staff.*,staff_designation.designation,department.department_name as department, roles.id as role_id, roles.name as role")->join('staff_designation', "staff_designation.id = staff.designation", "left")->join('staff_roles', "staff_roles.staff_id = staff.id", "left")->join('roles', "roles.id = staff_roles.role_id", "left")->join('department', "department.id = staff.department", "left")->where("staff.is_active", $active)->where("roles.id", $role)->get("staff");
-
-        return $query->result_array();
+        return $this->db->select('staff.*, staff_designation.designation, department.department_name AS department, roles.id AS role_id, roles.name AS role')
+            ->from('staff')
+            ->join('staff_designation', 'staff_designation.id = staff.designation', 'left')
+            ->join('department', 'department.id = staff.department', 'left')
+            ->join('staff_roles', $this->staff_role_join_condition($role), 'inner', false)
+            ->join('roles', 'roles.id = staff_roles.role_id')
+            ->where('staff.is_active', $active)
+            ->where('roles.id', $role)
+            ->get()->result_array();
     }
 
     public function getStaffDesignation()
@@ -618,7 +610,7 @@ class Staff_model extends MY_Model
         $this->db->select('staff.*,staff_designation.designation as designation,staff_roles.role_id, department.department_name as department,roles.name as user_type');
         $this->db->join("staff_designation", "staff_designation.id = staff.designation", "left");
         $this->db->join("department", "department.id = staff.department", "left");
-        $this->db->join("staff_roles", "staff_roles.staff_id = staff.id", "left");
+        $this->db->join('staff_roles', $this->staff_role_join_condition(), 'left', false);
         $this->db->join("roles", "staff_roles.role_id = roles.id", "left");
         $this->db->where("staff.id", $id);
         $this->db->from('staff');
@@ -630,27 +622,23 @@ class Staff_model extends MY_Model
 
     public function searchFullText($searchterm, $active)
     {
-        $i             = 1;
-        $custom_fields = $this->customfield_model->get_custom_fields('staff', 1);
-
-        $field_k_array = array();
-        $join_array    = "";
-        if (!empty($custom_fields)) {
-            foreach ($custom_fields as $custom_fields_key => $custom_fields_value) {
-                $tb_counter = "table_custom_" . $i;
-                array_push($field_k_array, '`table_custom_' . $i . '`.`field_value` as `' . $custom_fields_value->name . '`');
-                $join_array .= " LEFT JOIN `custom_field_values` as `" . $tb_counter . "` ON `staff`.`id` = `" . $tb_counter . "`.`belong_table_id` AND `" . $tb_counter . "`.`custom_field_id` = " . $custom_fields_value->id;
-
-                $i++;
+        $this->staff_directory_query();
+        $this->db->where('staff.is_active', (int) $active);
+        $searchterm = (string) $searchterm;
+        if ($searchterm !== '') {
+            $roleSearch = $this->db->escape_like_str($searchterm);
+            $this->db->group_start()->like("CONCAT(staff.name, ' ', staff.surname)", $searchterm);
+            foreach (['surname', 'employee_id', 'local_address', 'contact_no', 'email'] as $field) {
+                $this->db->or_like("staff.$field", $searchterm);
             }
+            $this->db->or_where("EXISTS (
+                SELECT 1 FROM staff_roles search_roles
+                INNER JOIN roles search_role ON search_role.id = search_roles.role_id
+                WHERE search_roles.staff_id = staff.id AND search_role.name LIKE '%$roleSearch' ESCAPE '!'
+            )", null, false)->group_end();
         }
 
-        $field_var = count($field_k_array) > 0 ? "," . implode(',', $field_k_array) : "";
-
-        $query = "SELECT `staff`.*, `staff_designation`.`designation` as `designation`, `department`.`department_name` as `department`,`roles`.`name` as user_type " . $field_var . "  FROM `staff` " . $join_array . " LEFT JOIN `staff_designation` ON `staff_designation`.`id` = `staff`.`designation` LEFT JOIN `staff_roles` ON `staff_roles`.`staff_id` = `staff`.`id` LEFT JOIN `roles` ON `staff_roles`.`role_id` = `roles`.`id` LEFT JOIN `department` ON `department`.`id` = `staff`.`department` WHERE  `staff`.`is_active` = '$active' and (CONCAT(`staff`.`name`,' ',`staff`.`surname`) LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!' OR `staff`.`surname` LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!' OR `staff`.`employee_id` LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!' OR `staff`.`local_address` LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!'  OR `staff`.`contact_no` LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!' OR `staff`.`email` LIKE '%" . $this->db->escape_like_str($searchterm) . "%' ESCAPE '!' OR `roles`.`name` LIKE '%" . $this->db->escape_like_str($searchterm) . "' ESCAPE '!')";
-
-        $query = $this->db->query($query);
-        return $query->result_array();
+        return $this->db->order_by('staff.id')->get()->result_array();
     }
 
     public function searchByEmployeeId($employee_id)
@@ -788,7 +776,7 @@ class Staff_model extends MY_Model
         $this->db->select('staff.*,staff_designation.designation as designation,staff_roles.role_id, department.department_name as department,roles.name as user_type');
         $this->db->join("staff_designation", "staff_designation.id = staff.designation", "left");
         $this->db->join("department", "department.id = staff.department", "left");
-        $this->db->join("staff_roles", "staff_roles.staff_id = staff.id", "left");
+        $this->db->join('staff_roles', $this->staff_role_join_condition($id), 'inner', false);
         $this->db->join("roles", "staff_roles.role_id = roles.id", "left");
         $this->db->where("staff_roles.role_id", $id);
         $this->db->where("staff.is_active", "1");
@@ -811,7 +799,36 @@ class Staff_model extends MY_Model
 
     public function update_role($role_data)
     {
-        $this->db->where("staff_id", $role_data["staff_id"])->update("staff_roles", $role_data);
+        $staffId = (int) $role_data['staff_id'];
+        $roleId = (int) $role_data['role_id'];
+        if (min($staffId, $roleId) <= 0 || !$this->db->trans_start()) {
+            return false;
+        }
+
+        $staff = $this->db->query('SELECT id FROM staff WHERE id = ? FOR UPDATE', [$staffId]);
+        if (!$staff || $staff->num_rows() === 0) {
+            $this->db->trans_rollback();
+            return false;
+        }
+        $primary = $this->db->select('staff_roles.id, staff_roles.role_id')
+            ->from('staff_roles')
+            ->join('roles', 'roles.id = staff_roles.role_id')
+            ->where('staff_roles.staff_id', $staffId)
+            ->order_by('staff_roles.id')
+            ->limit(1)->get()->row_array();
+
+        if (!$primary) {
+            $this->db->insert('staff_roles', ['staff_id' => $staffId, 'role_id' => $roleId]);
+        } elseif ((int) $primary['role_id'] !== $roleId) {
+            // Replace the primary membership, including any duplicate copies of the old or new role.
+            $this->db->where('staff_id', $staffId)
+                ->where_in('role_id', [$primary['role_id'], $roleId])
+                ->where('id !=', $primary['id'])
+                ->delete('staff_roles');
+            $this->db->where('id', $primary['id'])->update('staff_roles', ['role_id' => $roleId]);
+        }
+
+        return $this->db->trans_complete();
     }
 
     public function check_staffid_exists($employee_id)
